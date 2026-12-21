@@ -74,7 +74,7 @@ constructor(
     override suspend fun search(items: SearchEngine.Items, query: String): SearchEngine.Items {
         L.d("Launching search for $query")
 
-        if (searchIndex.isReady) {
+        if (searchIndex.matchesItems(items)) {
             return SearchEngine.Items(
                 songs = items.songs?.let { searchIndex.searchSongs(query, it).ifEmpty { null } },
                 albums = items.albums?.let { searchIndex.searchAlbums(query, it).ifEmpty { null } },
@@ -88,15 +88,40 @@ constructor(
             )
         }
 
+        val cleanQuery = SearchIndex.normalizeString(query)
         return SearchEngine.Items(
             songs =
-                items.songs?.searchListImpl(query) { q, song ->
-                    song.path.name?.contains(q, ignoreCase = true) == true
+                items.songs?.searchListImpl(query, cleanQuery) { q, cleanQ, song ->
+                    song.path.name?.contains(q, ignoreCase = true) == true ||
+                        (cleanQ.isNotEmpty() &&
+                            song.path.name?.let {
+                                SearchIndex.normalizeString(it).contains(cleanQ)
+                            } == true) ||
+                        song.artists.any { artist ->
+                            val artistName = artist.name.resolve(context)
+                            artistName.contains(q, ignoreCase = true) ||
+                                (cleanQ.isNotEmpty() &&
+                                    SearchIndex.normalizeString(artistName).contains(cleanQ))
+                        } ||
+                        run {
+                            val albumName = song.album.name.resolve(context)
+                            albumName.contains(q, ignoreCase = true) ||
+                                (cleanQ.isNotEmpty() &&
+                                    SearchIndex.normalizeString(albumName).contains(cleanQ))
+                        }
                 },
-            albums = items.albums?.searchListImpl(query),
-            artists = items.artists?.searchListImpl(query),
-            genres = items.genres?.searchListImpl(query),
-            playlists = items.playlists?.searchListImpl(query),
+            albums =
+                items.albums?.searchListImpl(query, cleanQuery) { q, cleanQ, album ->
+                    album.artists.any { artist ->
+                        val artistName = artist.name.resolve(context)
+                        artistName.contains(q, ignoreCase = true) ||
+                            (cleanQ.isNotEmpty() &&
+                                SearchIndex.normalizeString(artistName).contains(cleanQ))
+                    }
+                },
+            artists = items.artists?.searchListImpl(query, cleanQuery),
+            genres = items.genres?.searchListImpl(query, cleanQuery),
+            playlists = items.playlists?.searchListImpl(query, cleanQuery),
         )
     }
 
@@ -111,7 +136,8 @@ constructor(
      */
     private inline fun <T : Music> Collection<T>.searchListImpl(
         query: String,
-        fallback: (String, T) -> Boolean = { _, _ -> false },
+        cleanQuery: String,
+        fallback: (String, String, T) -> Boolean = { _, _, _ -> false },
     ) =
         filter {
                 // See if the plain resolved name matches the query. This works for most
@@ -128,7 +154,12 @@ constructor(
                 // will tag sort names to have a alphabetized version of the title.
                 if (name is Name.Known) {
                     val sortName = name.sort
-                    if (sortName != null && sortName.contains(query, ignoreCase = true)) {
+                    if (
+                        sortName != null &&
+                            (sortName.contains(query, ignoreCase = true) ||
+                                (cleanQuery.isNotEmpty() &&
+                                    SearchIndex.normalizeString(sortName).contains(cleanQuery)))
+                    ) {
                         return@filter true
                     }
                 }
@@ -142,11 +173,15 @@ constructor(
                         Normalizer.normalize(resolvedName, Normalizer.Form.NFKD),
                         "",
                     )
-                if (normalizedName.contains(query, ignoreCase = true)) {
+                if (
+                    normalizedName.contains(query, ignoreCase = true) ||
+                        (cleanQuery.isNotEmpty() &&
+                            normalizedName.contains(cleanQuery, ignoreCase = true))
+                ) {
                     return@filter true
                 }
 
-                fallback(query, it)
+                fallback(query, cleanQuery, it)
             }
             .ifEmpty { null }
 

@@ -77,6 +77,7 @@ class SearchIndex @Inject constructor(@ApplicationContext private val context: C
     )
 
     private class IndexSnapshot(
+        val library: Library? = null,
         val songs: List<IndexedSong> = emptyList(),
         val albums: List<IndexedAlbum> = emptyList(),
         val artists: List<IndexedArtist> = emptyList(),
@@ -91,10 +92,40 @@ class SearchIndex @Inject constructor(@ApplicationContext private val context: C
     private val buildMutex = Mutex()
     @Volatile private var snapshot = IndexSnapshot()
 
+    fun isReadyFor(library: Library): Boolean = isReady && snapshot.library === library
+
+    fun matchesItems(items: SearchEngine.Items): Boolean {
+        if (!isReady) return false
+        val snap = snapshot
+        val indexedLib = snap.library ?: return false
+        if (items.songs != null && snap.songs.isEmpty() && items.songs.isNotEmpty()) return false
+        if (items.albums != null && snap.albums.isEmpty() && items.albums.isNotEmpty()) return false
+        if (items.artists != null && snap.artists.isEmpty() && items.artists.isNotEmpty()) {
+            return false
+        }
+        if (items.genres != null && snap.genres.isEmpty() && items.genres.isNotEmpty()) return false
+        if (items.playlists != null && snap.playlists.isEmpty() && items.playlists.isNotEmpty()) {
+            return false
+        }
+        val sampleSong = items.songs?.firstOrNull()
+        if (sampleSong != null && sampleSong !in indexedLib.songs) return false
+        val sampleAlbum = items.albums?.firstOrNull()
+        if (sampleAlbum != null && sampleAlbum !in indexedLib.albums) return false
+        val sampleArtist = items.artists?.firstOrNull()
+        if (sampleArtist != null && sampleArtist !in indexedLib.artists) return false
+        val sampleGenre = items.genres?.firstOrNull()
+        if (sampleGenre != null && sampleGenre !in indexedLib.genres) return false
+        val samplePlaylist = items.playlists?.firstOrNull()
+        if (samplePlaylist != null && samplePlaylist !in indexedLib.playlists) return false
+        return true
+    }
+
     /** Builds the pre-normalized in-memory index from the loaded [Library]. */
     suspend fun build(library: Library) =
         withContext(Dispatchers.Default) {
+            if (isReadyFor(library)) return@withContext
             buildMutex.withLock {
+                if (isReadyFor(library)) return@withLock
                 L.d("Building in-memory SearchIndex for ${library.songs.size} songs")
                 val startTime = System.currentTimeMillis()
 
@@ -177,6 +208,7 @@ class SearchIndex @Inject constructor(@ApplicationContext private val context: C
 
                 snapshot =
                     IndexSnapshot(
+                        library = library,
                         songs = songsList,
                         albums = albumsList,
                         artists = artistsList,

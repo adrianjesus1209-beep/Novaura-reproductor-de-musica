@@ -31,7 +31,11 @@ import org.oxycblt.auxio.AuxioService
 import org.oxycblt.auxio.download.DownloadRepository
 import org.oxycblt.auxio.image.ImageSettings
 import org.oxycblt.auxio.image.covers.SettingCovers
+import org.oxycblt.auxio.music.service.IndexingHolder
+import org.oxycblt.auxio.search.SearchIndex
+import org.oxycblt.musikr.IndexingProgress
 import org.oxycblt.musikr.cache.MutableCache
+import org.oxycblt.musikr.pipeline.ScanReport
 import org.oxycblt.musikr.playlist.db.StoredPlaylists
 
 class AuxioServiceLifecycleTest {
@@ -92,6 +96,7 @@ class AuxioServiceLifecycleTest {
                 settingCovers = mockk<SettingCovers>(relaxed = true),
                 musicSettings = musicSettings,
                 imageSettings = mockk<ImageSettings>(relaxed = true),
+                searchIndex = mockk<SearchIndex>(relaxed = true),
                 downloadRepository = mockk<Provider<DownloadRepository>>(relaxed = true),
             )
 
@@ -105,5 +110,67 @@ class AuxioServiceLifecycleTest {
         verify(exactly = 1) {
             worker.requestIndex(withCache = false, forceStorageScan = true, silent = false)
         }
+    }
+
+    @Test
+    fun shouldTriggerAutoScan_bypassesDebounceWhenPreviousScanFoundZeroSongsOrFailed() {
+        assertTrue(
+            IndexingHolder.shouldTriggerAutoScan(
+                state = null,
+                nowUptimeMs = 1_200L,
+                lastAutoScanUptimeMs = 1_000L,
+            )
+        )
+        assertFalse(
+            IndexingHolder.shouldTriggerAutoScan(
+                state = IndexingState.Indexing(IndexingProgress.Indeterminate),
+                nowUptimeMs = 10_000L,
+                lastAutoScanUptimeMs = 1_000L,
+            )
+        )
+
+        val emptyCompleted =
+            IndexingState.Completed(
+                error = null,
+                diagnostics = ScanReport(rows = 0, rejected = 0, byReason = emptyMap(), songs = 0),
+            )
+        assertTrue(
+            IndexingHolder.shouldTriggerAutoScan(
+                state = emptyCompleted,
+                nowUptimeMs = 1_500L,
+                lastAutoScanUptimeMs = 1_000L,
+            )
+        )
+
+        val errorCompleted =
+            IndexingState.Completed(error = RuntimeException("io"), diagnostics = null)
+        assertTrue(
+            IndexingHolder.shouldTriggerAutoScan(
+                state = errorCompleted,
+                nowUptimeMs = 1_500L,
+                lastAutoScanUptimeMs = 1_000L,
+            )
+        )
+
+        val populatedCompleted =
+            IndexingState.Completed(
+                error = null,
+                diagnostics =
+                    ScanReport(rows = 25, rejected = 0, byReason = emptyMap(), songs = 25),
+            )
+        assertFalse(
+            IndexingHolder.shouldTriggerAutoScan(
+                state = populatedCompleted,
+                nowUptimeMs = 1_500L,
+                lastAutoScanUptimeMs = 1_000L,
+            )
+        )
+        assertTrue(
+            IndexingHolder.shouldTriggerAutoScan(
+                state = populatedCompleted,
+                nowUptimeMs = 6_000L,
+                lastAutoScanUptimeMs = 1_000L,
+            )
+        )
     }
 }

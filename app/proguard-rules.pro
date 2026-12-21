@@ -92,8 +92,12 @@
 -keep class org.schabi.newpipe.extractor.Info { *; }
 -keep class org.schabi.newpipe.extractor.InfoItem { *; }
 -keep class org.schabi.newpipe.extractor.InfoItem$* { *; }
+-keep class org.schabi.newpipe.extractor.ListInfo { *; }
+-keep class org.schabi.newpipe.extractor.ListInfo$* { *; }
 -keep class org.schabi.newpipe.extractor.ListExtractor { *; }
 -keep class org.schabi.newpipe.extractor.ListExtractor$* { *; }
+-keep class org.schabi.newpipe.extractor.MetaInfo { *; }
+-keep class org.schabi.newpipe.extractor.Collector { *; }
 -keep class org.schabi.newpipe.extractor.Page { *; }
 -keep class org.schabi.newpipe.extractor.MediaFormat { *; }
 -keep class org.schabi.newpipe.extractor.Image { *; }
@@ -107,7 +111,5 @@
 -keep class org.schabi.newpipe.extractor.playlist.** { *; }
 -keep class org.schabi.newpipe.extractor.channel.** { *; }
 -keep class org.schabi.newpipe.extractor.utils.** { *; }
--keep class org.schabi.newpipe.extractor.timeago.* { *; }
--keep class org.schabi.newpipe.extractor.timeago.patterns.en { *; }
--keep class org.schabi.newpipe.extractor.timeago.patterns.es { *; }
+-keep class org.schabi.newpipe.extractor.timeago.** { *; }
 -keep class org.schabi.newpipe.extractor.services.youtube.** { *; }

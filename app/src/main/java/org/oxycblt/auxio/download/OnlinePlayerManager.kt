@@ -164,6 +164,13 @@ constructor(
 
         val httpFactory =
             DefaultHttpDataSource.Factory()
+                .setUserAgent(NewPipeDownloader.USER_AGENT)
+                .setDefaultRequestProperties(
+                    mapOf(
+                        "Origin" to NewPipeDownloader.YOUTUBE_ORIGIN,
+                        "Referer" to NewPipeDownloader.YOUTUBE_REFERER,
+                    )
+                )
                 .setConnectTimeoutMs(20_000)
                 .setReadTimeoutMs(60_000)
                 .setAllowCrossProtocolRedirects(true)

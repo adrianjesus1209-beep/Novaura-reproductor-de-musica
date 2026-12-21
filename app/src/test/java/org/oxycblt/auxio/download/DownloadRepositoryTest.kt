@@ -23,8 +23,10 @@ import io.mockk.mockk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.schabi.newpipe.extractor.downloader.Request as ExtractorRequest
 
 class DownloadRepositoryTest {
     private val repository = DownloadRepository(mockk<Context>(relaxed = true))
@@ -84,5 +86,80 @@ class DownloadRepositoryTest {
         assertEquals(30_000, downloader.client.callTimeoutMillis)
         assertEquals(0, downloader.streamClient.callTimeoutMillis)
         assertEquals(60_000, downloader.streamClient.readTimeoutMillis)
+    }
+
+    @Test
+    fun newPipeDownloader_injectsConsentCookiesAndUserAgentForYouTubeOnly() {
+        val downloader = NewPipeDownloader()
+
+        val ytReq =
+            ExtractorRequest.Builder()
+                .get("https://www.youtube.com/results?search_query=rock")
+                .build()
+        val builtYt = downloader.buildOkHttpRequest(ytReq)
+        assertEquals(NewPipeDownloader.USER_AGENT, builtYt.header("User-Agent"))
+        val ytCookie = builtYt.header("Cookie").orEmpty()
+        assertTrue(ytCookie.contains("SOCS="))
+        assertTrue(ytCookie.contains("CONSENT="))
+
+        val ytWithCustomCookie =
+            ExtractorRequest.Builder()
+                .get("https://music.youtube.com/watch?v=dQw4w9WgXcQ")
+                .addHeaders("Cookie", listOf("PREF=f6=400"))
+                .build()
+        val builtCustom = downloader.buildOkHttpRequest(ytWithCustomCookie)
+        val mergedCookie = builtCustom.header("Cookie").orEmpty()
+        assertTrue(mergedCookie.contains("PREF=f6=400"))
+        assertTrue(mergedCookie.contains("SOCS="))
+
+        val nonYtReq =
+            ExtractorRequest.Builder().get("https://i.ytimg.com/vi/abc/hqdefault.jpg").build()
+        val builtNonYt = downloader.buildOkHttpRequest(nonYtReq)
+        assertEquals(NewPipeDownloader.USER_AGENT, builtNonYt.header("User-Agent"))
+        assertNull(builtNonYt.header("Cookie"))
+    }
+
+    @Test
+    fun filterAndSortResults_keepsZeroDurationSongsUnderSongsFilter() {
+        val unknownDurationSong =
+            OnlineSong(
+                id = "1",
+                title = "Live Single",
+                artist = "Artist A",
+                durationText = "--:--",
+                durationSeconds = 0L,
+                thumbnailUrl = null,
+                webUrl = "https://www.youtube.com/watch?v=11111111111",
+            )
+        val standardSong =
+            OnlineSong(
+                id = "2",
+                title = "Studio Track",
+                artist = "Artist B",
+                durationText = "3:30",
+                durationSeconds = 210L,
+                thumbnailUrl = null,
+                webUrl = "https://www.youtube.com/watch?v=22222222222",
+            )
+        val longMix =
+            OnlineSong(
+                id = "3",
+                title = "2 Hour Mix",
+                artist = "DJ Mix",
+                durationText = "120:00",
+                durationSeconds = 7200L,
+                thumbnailUrl = null,
+                webUrl = "https://www.youtube.com/watch?v=33333333333",
+            )
+
+        val filtered =
+            DownloadViewModel.filterAndSortResults(
+                results = listOf(unknownDurationSong, standardSong, longMix),
+                type = SearchTypeFilter.SONGS,
+                dur = SearchDurationFilter.ANY,
+                sort = SearchSortFilter.RELEVANCE,
+            )
+
+        assertEquals(listOf(unknownDurationSong, standardSong), filtered)
     }
 }

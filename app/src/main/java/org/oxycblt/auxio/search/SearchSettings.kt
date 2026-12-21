@@ -58,6 +58,9 @@ class SearchSettingsImpl @Inject constructor(@ApplicationContext context: Contex
         }
 
     override fun migrate() {
+        if (!sharedPreferences.contains(OLD_KEY_SEARCH_FILTER)) {
+            return
+        }
         val filter = MusicType.fromIntCode(sharedPreferences.getInt(OLD_KEY_SEARCH_FILTER, 0))
         val intCode =
             when (filter) {
@@ -68,7 +71,10 @@ class SearchSettingsImpl @Inject constructor(@ApplicationContext context: Contex
                 MusicType.PLAYLISTS -> BIT_PLAYLISTS
                 else -> 0
             }
-        sharedPreferences.edit { putInt(getString(R.string.set_key_search_filters), intCode) }
+        sharedPreferences.edit {
+            putInt(getString(R.string.set_key_search_filters), intCode)
+            remove(OLD_KEY_SEARCH_FILTER)
+        }
     }
 
     private companion object {

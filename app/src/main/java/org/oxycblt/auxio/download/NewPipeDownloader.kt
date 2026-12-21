@@ -19,7 +19,9 @@
 package org.oxycblt.auxio.download
 
 import java.io.IOException
+import java.util.Locale
 import java.util.concurrent.TimeUnit
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -46,29 +48,63 @@ class NewPipeDownloader(
             .readTimeout(60, TimeUnit.SECONDS)
             .build()
 
-    override fun execute(request: ExtractorRequest): ExtractorResponse {
+    internal fun buildOkHttpRequest(request: ExtractorRequest): Request {
         val httpMethod = request.httpMethod()
         val url = request.url()
         val headers = request.headers()
         val dataBody = request.dataToSend()
 
         val okHttpBuilder = Request.Builder().url(url)
+        var hasUserAgent = false
+        val cookieParts = mutableListOf<String>()
 
         for ((key, valueList) in headers) {
+            if (key.equals("User-Agent", ignoreCase = true)) {
+                hasUserAgent = true
+            }
+            if (key.equals("Cookie", ignoreCase = true)) {
+                for (value in valueList) {
+                    val trimmed = value.trim()
+                    if (trimmed.isNotEmpty()) {
+                        cookieParts.add(trimmed)
+                    }
+                }
+                continue
+            }
             for (value in valueList) {
                 okHttpBuilder.addHeader(key, value)
             }
         }
 
+        if (!hasUserAgent) {
+            okHttpBuilder.header("User-Agent", USER_AGENT)
+        }
+
+        val host = url.toHttpUrlOrNull()?.host?.lowercase(Locale.ROOT).orEmpty()
+        if (isYouTubeHost(host)) {
+            val combinedExisting = cookieParts.joinToString("; ")
+            if (!combinedExisting.contains("SOCS=") && !combinedExisting.contains("CONSENT=")) {
+                cookieParts.add(YOUTUBE_CONSENT_COOKIES)
+            }
+        }
+        if (cookieParts.isNotEmpty()) {
+            okHttpBuilder.header("Cookie", cookieParts.joinToString("; "))
+        }
+
         val body = dataBody?.toRequestBody(null)
-        when (httpMethod.uppercase()) {
+        when (httpMethod.uppercase(Locale.ROOT)) {
             "GET" -> okHttpBuilder.get()
             "POST" -> okHttpBuilder.post(body ?: "".toRequestBody(null))
             "HEAD" -> okHttpBuilder.head()
             else -> okHttpBuilder.method(httpMethod, body)
         }
 
-        return client.newCall(okHttpBuilder.build()).execute().use { response ->
+        return okHttpBuilder.build()
+    }
+
+    override fun execute(request: ExtractorRequest): ExtractorResponse {
+        val okHttpRequest = buildOkHttpRequest(request)
+        return client.newCall(okHttpRequest).execute().use { response ->
             val responseBodyString = readBoundedBody(response.body)
             val responseCode = response.code
             val responseMessage = response.message
@@ -100,9 +136,22 @@ class NewPipeDownloader(
     }
 
     companion object {
+        const val USER_AGENT =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0"
+        const val YOUTUBE_CONSENT_COOKIES =
+            "SOCS=CAESEwgDEgk0ODE3Nzk3MjQaAmVuIAEaBgiA_LyaBg; CONSENT=PENDING+987"
+        const val YOUTUBE_ORIGIN = "https://www.youtube.com"
+        const val YOUTUBE_REFERER = "https://www.youtube.com/"
+
         private const val MAX_RESPONSE_BYTES = 16L * 1024L * 1024L
         private val instance = NewPipeDownloader()
 
         fun getInstance(): NewPipeDownloader = instance
+
+        internal fun isYouTubeHost(host: String): Boolean =
+            host == "youtube.com" ||
+                host.endsWith(".youtube.com") ||
+                host == "youtu.be" ||
+                host.endsWith(".youtu.be")
     }
 }

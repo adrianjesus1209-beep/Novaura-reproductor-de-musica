@@ -112,8 +112,10 @@ constructor(
                 library.songs.sumOf { it.size },
             )
         L.d("Updated statistics: ${statistics.value}")
-        viewModelScope.launch(Dispatchers.Default) {
-            searchIndex.build(library)
+        if (!searchIndex.isReadyFor(library)) {
+            viewModelScope.launch(Dispatchers.Default) {
+                searchIndex.build(library)
+            }
         }
     }
 

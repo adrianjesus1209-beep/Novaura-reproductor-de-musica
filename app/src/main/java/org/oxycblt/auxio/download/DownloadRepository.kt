@@ -54,6 +54,7 @@ import org.oxycblt.musikr.covers.CoverUtils
 import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
@@ -86,8 +87,14 @@ class DownloadRepository @Inject constructor(@ApplicationContext private val con
     private val downloader = NewPipeDownloader.getInstance()
 
     init {
+        ensureNewPipeInitialized()
+    }
+
+    private fun ensureNewPipeInitialized() {
         try {
-            NewPipe.init(downloader)
+            if (runCatching { NewPipe.getDownloader() }.getOrNull() == null) {
+                NewPipe.init(downloader, Localization.DEFAULT)
+            }
         } catch (e: Exception) {
             L.e(e, "Failed to initialize NewPipe")
         }
@@ -101,54 +108,65 @@ class DownloadRepository @Inject constructor(@ApplicationContext private val con
     suspend fun searchOrThrow(query: String): List<OnlineSong> =
         withContext(Dispatchers.IO) {
             if (query.isBlank()) return@withContext emptyList()
+            ensureNewPipeInitialized()
             val searchExtractor = ServiceList.YouTube.getSearchExtractor(query)
             searchExtractor.fetchPage()
             val page = searchExtractor.initialPage
             val defaultArtist = defaultArtistName()
 
-            page.items
-                .filterIsInstance<StreamInfoItem>()
-                .filter { !it.url.isNullOrBlank() }
-                .map { item ->
-                    val itemUrl = item.url.orEmpty().trim()
-                    val cleanUploader =
-                        item.uploaderName
-                            ?.removeSuffix(" - Topic")
-                            ?.removeSuffix(" Official")
-                            ?.removeSuffix(" - Official")
-                            ?.trim()
-                            ?.ifEmpty { null }
-                    val rawName = item.name ?: defaultArtist
-                    val (extractedArtist, extractedTitle) =
-                        if (rawName.contains(" - ")) {
-                            val parts = rawName.split(" - ")
-                            val a = parts[0].trim()
-                            val t = parts.drop(1).joinToString(" - ").trim()
-                            if (a.isNotEmpty() && t.isNotEmpty()) {
-                                a to t
-                            } else {
-                                null to rawName
-                            }
+            var streamItems =
+                page.items.filterIsInstance<StreamInfoItem>().filter { !it.url.isNullOrBlank() }
+            if (streamItems.isEmpty() && page.hasNextPage()) {
+                val nextPage = runCatching { searchExtractor.getPage(page.nextPage) }.getOrNull()
+                if (nextPage != null) {
+                    streamItems =
+                        nextPage.items.filterIsInstance<StreamInfoItem>().filter {
+                            !it.url.isNullOrBlank()
+                        }
+                }
+            }
+
+            streamItems.map { item ->
+                val itemUrl = item.url.orEmpty().trim()
+                val cleanUploader =
+                    item.uploaderName
+                        ?.removeSuffix(" - Topic")
+                        ?.removeSuffix(" Official")
+                        ?.removeSuffix(" - Official")
+                        ?.trim()
+                        ?.ifEmpty { null }
+                val rawName = item.name ?: defaultArtist
+                val (extractedArtist, extractedTitle) =
+                    if (rawName.contains(" - ")) {
+                        val parts = rawName.split(" - ")
+                        val a = parts[0].trim()
+                        val t = parts.drop(1).joinToString(" - ").trim()
+                        if (a.isNotEmpty() && t.isNotEmpty()) {
+                            a to t
                         } else {
                             null to rawName
                         }
+                    } else {
+                        null to rawName
+                    }
 
-                    val finalArtist = cleanUploader ?: extractedArtist ?: defaultArtist
-                    val finalTitle =
-                        if (extractedArtist != null && cleanUploader != null) extractedTitle
-                        else rawName
+                val finalArtist = cleanUploader ?: extractedArtist ?: defaultArtist
+                val finalTitle =
+                    if (extractedArtist != null && cleanUploader != null) extractedTitle
+                    else rawName
+                val normalizedDuration = item.duration.coerceAtLeast(0L)
 
-                    OnlineSong(
-                        id = itemUrl,
-                        title = finalTitle,
-                        artist = finalArtist,
-                        durationText = formatDuration(item.duration),
-                        durationSeconds = item.duration,
-                        thumbnailUrl = item.thumbnails.maxByOrNull { it.width }?.url,
-                        webUrl = itemUrl,
-                        viewCount = item.viewCount,
-                    )
-                }
+                OnlineSong(
+                    id = itemUrl,
+                    title = finalTitle,
+                    artist = finalArtist,
+                    durationText = formatDuration(normalizedDuration),
+                    durationSeconds = normalizedDuration,
+                    thumbnailUrl = item.thumbnails.maxByOrNull { it.width }?.url,
+                    webUrl = itemUrl,
+                    viewCount = item.viewCount.coerceAtLeast(0L),
+                )
+            }
         }
 
     suspend fun search(query: String): List<OnlineSong> =
@@ -238,6 +256,7 @@ class DownloadRepository @Inject constructor(@ApplicationContext private val con
     suspend fun extractAudioStreamUrl(webUrl: String): AudioStream? =
         withContext(Dispatchers.IO) {
             try {
+                ensureNewPipeInitialized()
                 val fullUrl =
                     if (webUrl.startsWith("http://") || webUrl.startsWith("https://")) {
                         webUrl
@@ -246,22 +265,27 @@ class DownloadRepository @Inject constructor(@ApplicationContext private val con
                     }
                 val streamExtractor = ServiceList.YouTube.getStreamExtractor(fullUrl)
                 streamExtractor.fetchPage()
-                val progressiveAudio =
-                    streamExtractor.audioStreams.orEmpty().filter {
-                        !it.content.isNullOrBlank() &&
-                            (it.deliveryMethod == null ||
-                                it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP)
+                val validHttpAudio =
+                    streamExtractor.audioStreams.orEmpty().filter { stream ->
+                        val contentUrl = stream.content
+                        !contentUrl.isNullOrBlank() &&
+                            (contentUrl.startsWith("https://") || contentUrl.startsWith("http://"))
                     }
+                val progressiveAudio = validHttpAudio.filter {
+                    it.deliveryMethod == null ||
+                        it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP
+                }
+                val candidates = progressiveAudio.ifEmpty { validHttpAudio }
                 // Prefer M4A / MP4 for maximum TagLib, MediaStore and ExoPlayer compatibility
-                progressiveAudio
+                candidates
                     .filter {
                         it.format == MediaFormat.M4A ||
                             it.format == MediaFormat.MPEG_4 ||
                             it.format?.name.equals("m4a", ignoreCase = true)
                     }
                     .maxByOrNull { it.averageBitrate }
-                    ?: progressiveAudio.maxByOrNull { it.averageBitrate }
-                    ?: progressiveAudio.firstOrNull()
+                    ?: candidates.maxByOrNull { it.averageBitrate }
+                    ?: candidates.firstOrNull()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -454,7 +478,12 @@ class DownloadRepository @Inject constructor(@ApplicationContext private val con
             currentCoroutineContext().ensureActive()
             val streamUrl = currentStream.content
             val existingBytes = if (partFile.exists()) partFile.length() else 0L
-            val requestBuilder = Request.Builder().url(streamUrl)
+            val requestBuilder =
+                Request.Builder()
+                    .url(streamUrl)
+                    .header("User-Agent", NewPipeDownloader.USER_AGENT)
+                    .header("Origin", NewPipeDownloader.YOUTUBE_ORIGIN)
+                    .header("Referer", NewPipeDownloader.YOUTUBE_REFERER)
             if (existingBytes > 0L) {
                 requestBuilder.header("Range", "bytes=$existingBytes-")
             }

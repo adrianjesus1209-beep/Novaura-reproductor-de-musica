@@ -19,16 +19,24 @@
 package org.oxycblt.auxio.search
 
 import android.content.Context
+import android.content.SharedPreferences
+import androidx.preference.PreferenceManager
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.oxycblt.auxio.IntegerTable
+import org.oxycblt.auxio.R
+import org.oxycblt.auxio.music.MusicType
 import org.oxycblt.musikr.Album
 import org.oxycblt.musikr.Artist
 import org.oxycblt.musikr.Genre
@@ -195,6 +203,110 @@ class SearchIndexTest {
             assertEquals(listOf(song), index.searchSongs("istanbul", null))
         } finally {
             Locale.setDefault(previousLocale)
+        }
+    }
+
+    @Test
+    fun searchEngine_doesNotReturnEmptyFromStaleZeroSongSnapshot() = runBlocking {
+        val emptyLibrary =
+            mockk<Library>(relaxed = true) {
+                every { songs } returns emptySet()
+                every { albums } returns emptySet()
+                every { artists } returns emptySet()
+                every { genres } returns emptySet()
+                every { playlists } returns emptySet()
+            }
+        val realSong = fakeSong("Canción Nocturna", "Óscar", "Álbum Único", "nocturna.mp3")
+        val populatedLibrary =
+            mockk<Library>(relaxed = true) {
+                every { songs } returns setOf(realSong)
+                every { albums } returns setOf(realSong.album)
+                every { artists } returns realSong.artists.toSet()
+                every { genres } returns emptySet()
+                every { playlists } returns emptySet()
+            }
+
+        val index = SearchIndex(context)
+        // Simulate startup pre-permission empty index build
+        index.build(emptyLibrary)
+        assertTrue(index.isReady)
+        assertTrue(index.isReadyFor(emptyLibrary))
+        assertFalse(index.isReadyFor(populatedLibrary))
+
+        val engine = SearchEngineImpl(context, index)
+        val items =
+            SearchEngine.Items(
+                songs = populatedLibrary.songs,
+                albums = populatedLibrary.albums,
+                artists = populatedLibrary.artists,
+            )
+
+        // Before index.build(populatedLibrary) runs, SearchEngine must detect snapshot mismatch
+        // and still find songs/albums by artist and album name via normalized fallback
+        val fallbackByArtist = engine.search(items, "oscar")
+        assertEquals(listOf(realSong), fallbackByArtist.songs?.toList())
+        assertEquals(listOf(realSong.album), fallbackByArtist.albums?.toList())
+
+        val fallbackByAlbum = engine.search(items, "unico")
+        assertEquals(listOf(realSong), fallbackByAlbum.songs?.toList())
+
+        // Once rebuilt for populatedLibrary, fast indexed path matches the new library
+        index.build(populatedLibrary)
+        assertTrue(index.isReadyFor(populatedLibrary))
+        assertFalse(index.isReadyFor(emptyLibrary))
+        val indexedByArtist = engine.search(items, "oscar")
+        assertEquals(listOf(realSong), indexedByArtist.songs?.toList())
+    }
+
+    @Test
+    fun searchSettingsMigrate_preservesSavedFiltersWhenLegacyKeyAbsent() {
+        val store = mutableMapOf<String, Any?>()
+        val filtersKey = "key_search_filters"
+        val editor =
+            mockk<SharedPreferences.Editor>(relaxed = true) {
+                every { putInt(any(), any()) } answers
+                    {
+                        store[firstArg()] = secondArg<Int>()
+                        this@mockk
+                    }
+                every { remove(any()) } answers
+                    {
+                        store.remove(firstArg())
+                        this@mockk
+                    }
+            }
+        val prefs =
+            mockk<SharedPreferences>(relaxed = true) {
+                every { edit() } returns editor
+                every { contains(any()) } answers { store.containsKey(firstArg()) }
+                every { getInt(any(), any()) } answers
+                    {
+                        (store[firstArg()] as? Int) ?: secondArg()
+                    }
+            }
+        val settingsContext =
+            mockk<Context>(relaxed = true) {
+                every { applicationContext } returns this@mockk
+                every { getString(R.string.set_key_search_filters) } returns filtersKey
+            }
+
+        mockkStatic(PreferenceManager::class)
+        try {
+            every { PreferenceManager.getDefaultSharedPreferences(settingsContext) } returns prefs
+            val searchSettings = SearchSettingsImpl(settingsContext)
+
+            // User saves SONGS + ARTISTS filters; restart migrate() without legacy key must keep it
+            searchSettings.filters = setOf(MusicType.SONGS, MusicType.ARTISTS)
+            searchSettings.migrate()
+            assertEquals(setOf(MusicType.SONGS, MusicType.ARTISTS), searchSettings.filters)
+
+            // If legacy key exists, migrate once and delete legacy key
+            store["KEY_SEARCH_FILTER"] = IntegerTable.MUSIC_MODE_ALBUMS
+            searchSettings.migrate()
+            assertEquals(setOf(MusicType.ALBUMS), searchSettings.filters)
+            assertFalse(store.containsKey("KEY_SEARCH_FILTER"))
+        } finally {
+            unmockkStatic(PreferenceManager::class)
         }
     }
 }

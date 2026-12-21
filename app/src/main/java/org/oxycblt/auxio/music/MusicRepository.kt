@@ -32,18 +32,24 @@ import android.os.storage.StorageVolume
 import android.provider.DocumentsContract
 import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
+import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import org.oxycblt.auxio.AuxioService
 import org.oxycblt.auxio.IntegerTable
@@ -53,6 +59,7 @@ import org.oxycblt.auxio.image.covers.SettingCovers
 import org.oxycblt.auxio.music.MusicRepository.IndexingWorker
 import org.oxycblt.auxio.music.locations.LocationMode
 import org.oxycblt.auxio.music.shim.WriteOnlyMutableCache
+import org.oxycblt.auxio.search.SearchIndex
 import org.oxycblt.auxio.util.getSystemServiceCompat
 import org.oxycblt.musikr.Config
 import org.oxycblt.musikr.IndexingProgress
@@ -65,6 +72,7 @@ import org.oxycblt.musikr.Playlist
 import org.oxycblt.musikr.Song
 import org.oxycblt.musikr.Storage
 import org.oxycblt.musikr.cache.MutableCache
+import org.oxycblt.musikr.fs.ExcludedPaths
 import org.oxycblt.musikr.fs.mediastore.MediaStore
 import org.oxycblt.musikr.fs.saf.SAF
 import org.oxycblt.musikr.pipeline.ScanReport
@@ -301,6 +309,7 @@ constructor(
     private val settingCovers: SettingCovers,
     private val musicSettings: MusicSettings,
     private val imageSettings: ImageSettings,
+    private val searchIndex: SearchIndex,
     private val downloadRepository:
         javax.inject.Provider<org.oxycblt.auxio.download.DownloadRepository>,
 ) : MusicRepository {
@@ -408,6 +417,7 @@ constructor(
         L.d("Creating playlist $name with ${songs.size} songs")
         val newLibrary = library.createPlaylist(name, songs)
         synchronized(this) { this.library = newLibrary }
+        searchIndex.build(newLibrary)
         withContext(Dispatchers.Main) { dispatchLibraryChange(device = false, user = true) }
     }
 
@@ -416,6 +426,7 @@ constructor(
         L.d("Renaming $playlist to $name")
         val newLibrary = library.renamePlaylist(playlist, name)
         synchronized(this) { this.library = newLibrary }
+        searchIndex.build(newLibrary)
         withContext(Dispatchers.Main) { dispatchLibraryChange(device = false, user = true) }
     }
 
@@ -424,6 +435,7 @@ constructor(
         L.d("Deleting $playlist")
         val newLibrary = library.deletePlaylist(playlist)
         synchronized(this) { this.library = newLibrary }
+        searchIndex.build(newLibrary)
         withContext(Dispatchers.Main) { dispatchLibraryChange(device = false, user = true) }
     }
 
@@ -482,6 +494,7 @@ constructor(
             L.d("Adding ${songs.size} songs to $playlist")
             val newLibrary = library.addToPlaylist(playlist, songs)
             synchronized(this) { this.library = newLibrary }
+            searchIndex.build(newLibrary)
             withContext(Dispatchers.Main) { dispatchLibraryChange(device = false, user = true) }
         }
 
@@ -491,6 +504,7 @@ constructor(
             L.d("Rewriting $playlist with ${songs.size} songs")
             val newLibrary = library.rewritePlaylist(playlist, songs)
             synchronized(this) { this.library = newLibrary }
+            searchIndex.build(newLibrary)
             withContext(Dispatchers.Main) { dispatchLibraryChange(device = false, user = true) }
         }
 
@@ -612,8 +626,11 @@ constructor(
         // Fast scan of common music and download directories into MediaScanner to ensure external
         // downloads (Chrome, Telegram, WhatsApp, third-party downloaders) are registered in
         // MediaStore before indexing runs.
-        if (forceStorageScan) {
-            withContext(Dispatchers.IO) { scanExternalAudioDirectories() }
+        val missingMediaStorePermission =
+            musicSettings.locationMode == LocationMode.MEDIA_STORE && !hasStoragePermission()
+        if (forceStorageScan && !missingMediaStorePermission) {
+            val libraryCurrentlyEmpty = synchronized(this) { library?.songs.isNullOrEmpty() }
+            withContext(Dispatchers.IO) { scanExternalAudioDirectories(libraryCurrentlyEmpty) }
         }
 
         val progressCallback: suspend (IndexingProgress) -> Unit =
@@ -628,9 +645,11 @@ constructor(
 
         L.d("Index finished in ${System.currentTimeMillis() - start}ms")
         // Music loading completed, update the revision right now so we re-use this work
-        // later.
-        L.d("Revisioning from $currentRevision -> $newRevision")
-        musicSettings.revision = newRevision
+        // later (skip revision advance & destructive cover cleanup if permission was not granted).
+        if (!missingMediaStorePermission) {
+            L.d("Revisioning from $currentRevision -> $newRevision")
+            musicSettings.revision = newRevision
+        }
         if (result.library.songs.isNotEmpty()) {
             musicSettings.isInitialScanCompleted = true
         }
@@ -641,19 +660,25 @@ constructor(
         emitLibrary(result.library)
 
         // Asynchronously backfill missing covers for Novaura downloads if covers are enabled.
-        if (imageSettings.coverMode != CoverMode.OFF) {
+        if (imageSettings.coverMode != CoverMode.OFF && result.library.songs.isNotEmpty()) {
             backfillJob?.cancel()
             backfillJob = ioScope.launch { backfillNovauraCovers(result.library.songs) }
         }
 
         // An empty library right after a fresh query almost always means MediaProvider has not
         // indexed the files yet, so give the platform a chance to catch up and re-read it.
-        if (result.library.songs.isEmpty()) {
+        if (
+            result.library.songs.isEmpty() &&
+                musicSettings.locationMode == LocationMode.MEDIA_STORE &&
+                !missingMediaStorePermission
+        ) {
             requestMediaRescan()
         }
         // Clean up old data that is now impossible for the app to be using.
-        L.d("Cleanup")
-        result.cleanup()
+        if (!missingMediaStorePermission) {
+            L.d("Cleanup")
+            result.cleanup()
+        }
         // Finish up loading.
         L.d("Indexing complete")
         emitIndexingCompletion(null, result.diagnostics, silent)
@@ -705,54 +730,105 @@ constructor(
 
     /**
      * Fast scan of common music and download directories into MediaScanner so that external
-     * downloads from browsers, Telegram, WhatsApp, etc. are registered in MediaStore.
+     * downloads from browsers, Telegram, WhatsApp, USB/MTP, etc. are registered in MediaStore
+     * before Musikr queries it.
      */
-    private fun scanExternalAudioDirectories() {
+    private suspend fun scanExternalAudioDirectories(libraryCurrentlyEmpty: Boolean) {
+        if (!hasStoragePermission()) return
         try {
-            val audioExtensions = setOf("mp3", "m4a", "flac", "ogg", "opus", "wav", "aac")
             val filesToScan = mutableListOf<String>()
             val now = System.currentTimeMillis()
             val cutoff = now - RecentlyAddedHelper.EXPIRATION_WINDOW_MS
+            val maxFiles = if (libraryCurrentlyEmpty) 500 else 250
 
             val targetDirs =
-                listOfNotNull(
-                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
-                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                )
-
-            for (dir in targetDirs) {
-                if (dir.exists() && dir.isDirectory) {
-                    dir.walkTopDown().maxDepth(3).forEach { file ->
-                        if (file.isFile && file.extension.lowercase() in audioExtensions) {
-                            if (file.lastModified() >= cutoff) {
-                                filesToScan.add(file.absolutePath)
-                            }
+                buildList {
+                        add(
+                            Environment.getExternalStoragePublicDirectory(
+                                Environment.DIRECTORY_MUSIC
+                            )
+                        )
+                        add(
+                            Environment.getExternalStoragePublicDirectory(
+                                Environment.DIRECTORY_DOWNLOADS
+                            )
+                        )
+                        add(
+                            Environment.getExternalStoragePublicDirectory(
+                                Environment.DIRECTORY_PODCASTS
+                            )
+                        )
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            add(
+                                Environment.getExternalStoragePublicDirectory(
+                                    Environment.DIRECTORY_AUDIOBOOKS
+                                )
+                            )
                         }
+                    }
+                    .filterNotNull()
+
+            outer@ for (dir in targetDirs) {
+                if (!dir.exists() || !dir.isDirectory) continue
+                for (file in dir.walkTopDown().maxDepth(4)) {
+                    if (filesToScan.size >= maxFiles) break@outer
+                    if (!file.isFile) continue
+                    val ext = file.extension.lowercase(Locale.ROOT)
+                    if (ext !in SCANNER_AUDIO_EXTENSIONS) continue
+                    if (ExcludedPaths.isExcluded(file.absolutePath)) continue
+                    if (libraryCurrentlyEmpty || file.lastModified() >= cutoff) {
+                        filesToScan.add(file.absolutePath)
                     }
                 }
             }
 
             if (filesToScan.isNotEmpty()) {
                 L.d(
-                    "Found ${filesToScan.size} recent external audio files, triggering MediaScannerConnection"
+                    "Found ${filesToScan.size} external audio files (empty=$libraryCurrentlyEmpty), awaiting MediaScannerConnection"
                 )
-                MediaScannerConnection.scanFile(context, filesToScan.toTypedArray(), null, null)
+                awaitMediaScan(filesToScan.toTypedArray(), timeoutMs = 4_000L)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             L.w("scanExternalAudioDirectories caught exception: $e")
         }
     }
 
+    private suspend fun awaitMediaScan(paths: Array<String>, timeoutMs: Long): Int {
+        if (paths.isEmpty()) return 0
+        val indexedCount = AtomicInteger(0)
+        withTimeoutOrNull(timeoutMs) {
+            suspendCancellableCoroutine<Unit> { cont ->
+                val remaining = AtomicInteger(paths.size)
+                val resumed = AtomicBoolean(false)
+                try {
+                    MediaScannerConnection.scanFile(context, paths, null) { _, uri ->
+                        if (uri != null) {
+                            indexedCount.incrementAndGet()
+                        }
+                        if (
+                            remaining.decrementAndGet() <= 0 &&
+                                resumed.compareAndSet(false, true) &&
+                                cont.isActive
+                        ) {
+                            cont.resume(Unit)
+                        }
+                    }
+                } catch (e: Exception) {
+                    L.w("MediaScannerConnection.scanFile threw exception: $e")
+                    if (resumed.compareAndSet(false, true) && cont.isActive) {
+                        cont.resume(Unit)
+                    }
+                }
+            }
+        }
+        return indexedCount.get()
+    }
+
     /**
-     * Ask the platform media scanner to re-index every mounted volume, once per process.
-     *
-     * The audio rows and their `IS_MUSIC` flag are filled in by the platform scanner, not by this
-     * app, so files that were pushed over MTP/USB or copied while that scanner was idle are simply
-     * absent from the query. Without this the only cure is rebooting the device, and an empty
-     * library is indistinguishable from a bug in the app.
-     *
-     * Only reached when a full query came back with no songs at all, so the cost of walking every
-     * volume is paid at most once and only when something is actually wrong.
+     * Ask the platform media scanner to re-index audio files across mounted volumes, once per
+     * process, and trigger a follow-up index if new MediaStore rows are registered.
      */
     private fun hasStoragePermission(): Boolean {
         val permission =
@@ -783,13 +859,56 @@ constructor(
             L.w("No mounted volume directory to rescan")
             return
         }
-        L.d("Library is empty, asking MediaScannerConnection to rescan $roots")
-        try {
-            MediaScannerConnection.scanFile(context, roots.toTypedArray(), null, null)
-        } catch (e: Exception) {
-            mediaRescanRequested = false
-            L.e("Media rescan request failed")
-            L.e(e.stackTraceToString())
+        ioScope.launch {
+            try {
+                val discoveredFiles = mutableListOf<String>()
+                outer@ for (rootPath in roots) {
+                    val rootDir = java.io.File(rootPath)
+                    if (!rootDir.exists() || !rootDir.isDirectory) continue
+                    val walker =
+                        rootDir.walkTopDown().maxDepth(5).onEnter { dir ->
+                            val name = dir.name
+                            !name.startsWith(".") &&
+                                !name.equals("Android", ignoreCase = true) &&
+                                !ExcludedPaths.isExcluded(dir.absolutePath)
+                        }
+                    for (file in walker) {
+                        if (discoveredFiles.size >= 1_000) break@outer
+                        if (
+                            file.isFile &&
+                                file.extension.lowercase(Locale.ROOT) in SCANNER_AUDIO_EXTENSIONS &&
+                                !ExcludedPaths.isExcluded(file.absolutePath)
+                        ) {
+                            discoveredFiles.add(file.absolutePath)
+                        }
+                    }
+                }
+                val targets =
+                    if (discoveredFiles.isNotEmpty()) {
+                        discoveredFiles.toTypedArray()
+                    } else {
+                        roots.toTypedArray()
+                    }
+                L.d(
+                    "Library is empty, asking MediaScannerConnection to rescan ${targets.size} paths"
+                )
+                val newlyIndexed = awaitMediaScan(targets, timeoutMs = 12_000L)
+                if (
+                    newlyIndexed > 0 &&
+                        synchronized(this@MusicRepositoryImpl) { library?.songs.isNullOrEmpty() }
+                ) {
+                    L.d(
+                        "MediaScanner registered $newlyIndexed audio URIs; scheduling follow-up index"
+                    )
+                    requestIndex(withCache = true, forceStorageScan = false, silent = false)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                mediaRescanRequested = false
+                L.e("Media rescan request failed")
+                L.e(e.stackTraceToString())
+            }
         }
     }
 
@@ -844,6 +963,10 @@ constructor(
 
             this.library = newLibrary
         }
+
+        // Pre-build the in-memory SearchIndex before notifying listeners so SearchViewModel,
+        // MainActivity, and MediaBrowserService never query a stale or empty snapshot.
+        searchIndex.build(newLibrary)
 
         // Consumers expect their updates to be on the main thread (notably PlaybackService),
         // so switch to it.
@@ -906,5 +1029,28 @@ constructor(
          * bar can be perceived to move, so nothing is lost visually.
          */
         const val INDEXING_PROGRESS_INTERVAL_MS = 100L
+
+        val SCANNER_AUDIO_EXTENSIONS =
+            setOf(
+                "mp3",
+                "m4a",
+                "flac",
+                "ogg",
+                "oga",
+                "opus",
+                "wav",
+                "aac",
+                "webm",
+                "mka",
+                "wma",
+                "aiff",
+                "aif",
+                "ape",
+                "wv",
+                "dsf",
+                "dff",
+                "m4b",
+                "alac",
+            )
     }
 }

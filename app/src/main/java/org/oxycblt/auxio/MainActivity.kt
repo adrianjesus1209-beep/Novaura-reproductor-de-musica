@@ -118,7 +118,7 @@ class MainActivity : AppCompatActivity(), UISettings.Listener {
         setupEdgeToEdge(binding.root)
         isGatekeeperDismissed =
             savedInstanceState?.getBoolean(KEY_GATEKEEPER_DISMISSED, false) == true ||
-                (musicRepository.library != null && searchIndex.isReady)
+                (musicRepository.library?.let { searchIndex.isReadyFor(it) } == true)
         if (isGatekeeperDismissed) {
             binding.splashGatekeeper.visibility = View.GONE
         } else {
@@ -193,7 +193,7 @@ class MainActivity : AppCompatActivity(), UISettings.Listener {
                     state is IndexingState.Completed ||
                         (library != null && library.songs.isNotEmpty())
                 ) {
-                    if (library != null && !searchIndex.isReady) {
+                    if (library != null && !searchIndex.isReadyFor(library)) {
                         withContext(Dispatchers.Default) { searchIndex.build(library) }
                     }
                     val elapsed = SystemClock.uptimeMillis() - startTime

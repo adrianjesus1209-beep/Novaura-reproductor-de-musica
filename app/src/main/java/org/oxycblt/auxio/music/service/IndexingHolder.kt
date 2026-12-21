@@ -121,21 +121,30 @@ private constructor(
     private var lastAutoScanUptime = 0L
 
     fun start() {
+        if (isIndexing) {
+            return
+        }
         val now = SystemClock.uptimeMillis()
         val state = musicRepository.indexingState
-        // Retry failed runs or perform initial launch scan.
-        if (state == null || (state is IndexingState.Completed && state.error != null)) {
-            lastAutoScanUptime = now
-            requestIndex(
-                withCache = true,
-                forceStorageScan = true,
-                silent = musicSettings.isInitialScanCompleted,
+        if (
+            !shouldTriggerAutoScan(
+                state = state,
+                nowUptimeMs = now,
+                lastAutoScanUptimeMs = lastAutoScanUptime,
             )
-        } else if (state !is IndexingState.Indexing && (now - lastAutoScanUptime >= 5_000L)) {
-            // Reopening app when service is active: trigger background storage scan
-            lastAutoScanUptime = now
-            requestIndex(withCache = true, forceStorageScan = true, silent = true)
+        ) {
+            return
         }
+        lastAutoScanUptime = now
+        val isInitialOrRecovery =
+            state == null ||
+                (state is IndexingState.Completed &&
+                    (state.error != null || state.diagnostics?.songs == 0))
+        requestIndex(
+            withCache = true,
+            forceStorageScan = true,
+            silent = if (isInitialOrRecovery) musicSettings.isInitialScanCompleted else true,
+        )
     }
 
     fun createNotification(
@@ -276,5 +285,20 @@ private constructor(
 
     companion object {
         const val WAKELOCK_TIMEOUT_MS = 60 * 1000L
+        internal const val AUTO_SCAN_DEBOUNCE_MS = 5_000L
+
+        internal fun shouldTriggerAutoScan(
+            state: IndexingState?,
+            nowUptimeMs: Long,
+            lastAutoScanUptimeMs: Long,
+        ): Boolean {
+            if (state is IndexingState.Indexing) return false
+            if (state == null) return true
+            if (state is IndexingState.Completed) {
+                if (state.error != null) return true
+                if (state.diagnostics?.songs == 0) return true
+            }
+            return (nowUptimeMs - lastAutoScanUptimeMs) >= AUTO_SCAN_DEBOUNCE_MS
+        }
     }
 }

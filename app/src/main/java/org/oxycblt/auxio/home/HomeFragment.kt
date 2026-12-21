@@ -64,12 +64,14 @@ import org.oxycblt.auxio.list.SelectionFragment
 import org.oxycblt.auxio.list.menu.Menu
 import org.oxycblt.auxio.music.FavoritesManager
 import org.oxycblt.auxio.music.IndexingState
+import org.oxycblt.auxio.music.MusicSettings
 import org.oxycblt.auxio.music.MusicType
 import org.oxycblt.auxio.music.MusicViewModel
 import org.oxycblt.auxio.music.PlaylistDecision
 import org.oxycblt.auxio.music.PlaylistMessage
 import org.oxycblt.auxio.music.SongDecision
 import org.oxycblt.auxio.music.SongMessage
+import org.oxycblt.auxio.music.locations.LocationMode
 import org.oxycblt.auxio.playback.PlaySong
 import org.oxycblt.auxio.playback.PlaybackDecision
 import org.oxycblt.auxio.playback.PlaybackViewModel
@@ -107,6 +109,7 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
     private val detailModel: DetailViewModel by activityViewModels()
     @Inject lateinit var statsManager: PlaybackStatsManager
     @Inject lateinit var favoritesManager: FavoritesManager
+    @Inject lateinit var musicSettings: MusicSettings
     private var mostPlayedAdapter: MostPlayedTracksAdapter? = null
     private var topArtistsAdapter: TopArtistsAdapter? = null
     private var currentNavTab = HomeViewModel.NAV_TAB_HOME
@@ -118,6 +121,7 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
     private var hasRequestedPermission = false
     private var pendingPermissionRescan = false
     private var emptyLibraryCardDismissed = false
+    private var emptyScanRetriedWithPermission = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -272,12 +276,19 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
         // If the user granted the permission while the app was backgrounded (e.g. from the
         // system settings), refresh the library if currently empty so it shows up without a
         // restart.
-        if (pendingPermissionRescan && granted) {
+        val lastState = musicModel.indexingState.value
+        val completedWithZeroRows =
+            lastState is IndexingState.Completed && lastState.diagnostics?.rows == 0
+        if (
+            granted &&
+                homeModel.empty.value &&
+                (pendingPermissionRescan ||
+                    (completedWithZeroRows && !emptyScanRetriedWithPermission))
+        ) {
             pendingPermissionRescan = false
-            if (homeModel.empty.value) {
-                L.d("[PERMISSIONS_DEBUG] REFRESH triggered on resume (grant in background)")
-                musicModel.refresh()
-            }
+            emptyScanRetriedWithPermission = true
+            L.d("[PERMISSIONS_DEBUG] REFRESH triggered on resume (grant in background)")
+            musicModel.refresh()
         } else if (granted) {
             pendingPermissionRescan = false
         }
@@ -611,9 +622,14 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
                             binding.homeIndexingError.isVisible = true
                             binding.homeIndexingLabel.text = buildEmptyLibraryMessage(report)
                             binding.homeIndexingContainer.setOnClickListener {
-                                emptyLibraryCardDismissed = true
-                                binding.homeIndexingContainer.isVisible = false
-                                binding.homeIndexingContainer.setOnClickListener(null)
+                                if (
+                                    musicSettings.locationMode == LocationMode.MEDIA_STORE &&
+                                        !hasStoragePermission()
+                                ) {
+                                    handleRequestPermission(Unit)
+                                } else {
+                                    musicModel.refresh()
+                                }
                             }
                         } else {
                             binding.homeIndexingContainer.isVisible = false

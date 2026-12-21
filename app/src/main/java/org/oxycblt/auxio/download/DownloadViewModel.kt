@@ -87,32 +87,7 @@ constructor(
     val displayedResults: StateFlow<List<OnlineSong>> =
         combine(_searchResults, typeFilter, durationFilter, sortFilter) { results, type, dur, sort
                 ->
-                var list = results
-
-                // Filter type
-                when (type) {
-                    SearchTypeFilter.SONGS -> list = list.filter { it.durationSeconds in 1..900 }
-                    SearchTypeFilter.PLAYLISTS -> list = list.filter { it.durationSeconds > 900 }
-                    SearchTypeFilter.ALL -> {}
-                }
-
-                // Filter duration
-                when (dur) {
-                    SearchDurationFilter.SHORT -> list = list.filter {
-                            it.durationSeconds in 1..240
-                        }
-                    SearchDurationFilter.MEDIUM -> list = list.filter {
-                            it.durationSeconds in 241..600
-                        }
-                    SearchDurationFilter.LONG -> list = list.filter { it.durationSeconds > 600 }
-                    SearchDurationFilter.ANY -> {}
-                }
-
-                // Sort
-                when (sort) {
-                    SearchSortFilter.RELEVANCE -> list
-                    SearchSortFilter.VIEWS -> list.sortedByDescending { it.viewCount }
-                }
+                filterAndSortResults(results, type, dur, sort)
             }
             .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -290,5 +265,36 @@ constructor(
 
     override fun onCleared() {
         super.onCleared()
+    }
+
+    internal companion object {
+        internal fun filterAndSortResults(
+            results: List<OnlineSong>,
+            type: SearchTypeFilter,
+            dur: SearchDurationFilter,
+            sort: SearchSortFilter,
+        ): List<OnlineSong> {
+            var list = results
+
+            when (type) {
+                SearchTypeFilter.SONGS -> list = list.filter {
+                        it.durationSeconds <= 0L || it.durationSeconds in 1..900
+                    }
+                SearchTypeFilter.PLAYLISTS -> list = list.filter { it.durationSeconds > 900 }
+                SearchTypeFilter.ALL -> {}
+            }
+
+            when (dur) {
+                SearchDurationFilter.SHORT -> list = list.filter { it.durationSeconds in 1..240 }
+                SearchDurationFilter.MEDIUM -> list = list.filter { it.durationSeconds in 241..600 }
+                SearchDurationFilter.LONG -> list = list.filter { it.durationSeconds > 600 }
+                SearchDurationFilter.ANY -> {}
+            }
+
+            return when (sort) {
+                SearchSortFilter.RELEVANCE -> list
+                SearchSortFilter.VIEWS -> list.sortedByDescending { it.viewCount }
+            }
+        }
     }
 }
