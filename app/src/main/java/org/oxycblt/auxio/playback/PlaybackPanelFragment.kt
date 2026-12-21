@@ -65,7 +65,10 @@ import org.oxycblt.auxio.playback.ui.swiper.CarouselTransformer
 import org.oxycblt.auxio.playback.ui.swiper.CoverPagerAdapter
 import org.oxycblt.auxio.playback.ui.swiper.UserAwarePagerCallback
 import org.oxycblt.auxio.playback.ui.tracklist.PlaybackTrackAdapter
+import org.oxycblt.auxio.ui.PressPreset
 import org.oxycblt.auxio.ui.ViewBindingFragment
+import org.oxycblt.auxio.ui.animateTabEntrance
+import org.oxycblt.auxio.ui.applyPressFeedback
 import org.oxycblt.auxio.util.collectImmediately
 import org.oxycblt.auxio.util.dampen
 import org.oxycblt.auxio.util.getDimenPixels
@@ -250,12 +253,18 @@ class PlaybackPanelFragment :
         }
         binding.playbackSkipNext.setOnClickListener { playbackModel.next() }
         binding.playbackShuffle.setOnClickListener { playbackModel.toggleShuffled() }
-        binding.btnPlaybackSave?.setOnClickListener {
-            val song = playbackModel.song.value ?: return@setOnClickListener
-            openAddToPlaylistDialog(listOf(song))
+        binding.btnPlaybackSave?.apply {
+            applyPressFeedback(PressPreset.PILL_BUTTON)
+            setOnClickListener {
+                val song = playbackModel.song.value ?: return@setOnClickListener
+                openAddToPlaylistDialog(listOf(song))
+            }
         }
-        binding.btnQueueSave?.setOnClickListener {
-            openAddToPlaylistDialog(resolveSongsToSave())
+        binding.btnQueueSave?.apply {
+            applyPressFeedback(PressPreset.PILL_BUTTON)
+            setOnClickListener {
+                openAddToPlaylistDialog(resolveSongsToSave())
+            }
         }
         setupQueueFilterChips(binding)
         binding.playbackMore?.setOnClickListener {
@@ -644,11 +653,13 @@ class PlaybackPanelFragment :
     private fun setupQueueFilterChips(binding: FragmentPlaybackPanelBinding) {
         val chips = queueChips(binding)
         for ((chip, mode) in chips) {
+            chip.applyPressFeedback(PressPreset.PILL_BUTTON)
             chip.setOnClickListener {
                 if (currentFilterMode != mode) {
                     currentFilterMode = mode
                     updateChipStyles(chips)
                     refreshDisplayedTracks()
+                    binding.playbackTracklist?.animateTabEntrance(offsetDp = 5f, durationMs = 140L)
                 }
             }
         }

@@ -34,6 +34,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.Request
 import org.oxycblt.auxio.R
 import org.oxycblt.auxio.image.coil.BlurTransformation
+import org.oxycblt.auxio.ui.areSystemAnimationsEnabled
 
 object ThumbnailLoader {
     private val memoryCache =
@@ -75,9 +76,13 @@ object ThumbnailLoader {
         val cachedBlur = if (blurView != null) blurCache.get(url) else null
 
         if (cached != null && !cached.isRecycled) {
+            imageView.animate().cancel()
+            imageView.alpha = 1f
             imageView.setImageBitmap(cached)
             if (blurView != null) {
                 if (cachedBlur != null && !cachedBlur.isRecycled) {
+                    blurView.animate().cancel()
+                    blurView.alpha = 1f
                     blurView.setImageBitmap(cachedBlur)
                 } else {
                     val blurViewRef = WeakReference(blurView)
@@ -121,17 +126,33 @@ object ThumbnailLoader {
                 }
             withContext(Dispatchers.Main) {
                 val targetImage = imageViewRef.get()
-                if (targetImage != null && targetImage.tag == url && !bitmap.isRecycled) {
-                    targetImage.setImageBitmap(bitmap)
-                }
                 val targetBlur = blurViewRef?.get()
+                val animContext = targetImage?.context ?: targetBlur?.context
+                val animateFade = animContext != null && areSystemAnimationsEnabled(animContext)
+                if (targetImage != null && targetImage.tag == url && !bitmap.isRecycled) {
+                    targetImage.animate().cancel()
+                    targetImage.setImageBitmap(bitmap)
+                    if (animateFade) {
+                        targetImage.alpha = 0.25f
+                        targetImage.animate().alpha(1f).setDuration(150L).start()
+                    } else {
+                        targetImage.alpha = 1f
+                    }
+                }
                 if (
                     targetBlur != null &&
                         targetBlur.tag == url &&
                         blurred != null &&
                         !blurred.isRecycled
                 ) {
+                    targetBlur.animate().cancel()
                     targetBlur.setImageBitmap(blurred)
+                    if (animateFade) {
+                        targetBlur.alpha = 0f
+                        targetBlur.animate().alpha(1f).setDuration(180L).start()
+                    } else {
+                        targetBlur.alpha = 1f
+                    }
                 }
             }
         }

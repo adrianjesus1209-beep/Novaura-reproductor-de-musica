@@ -23,6 +23,7 @@ import android.util.AttributeSet
 import androidx.annotation.AttrRes
 import com.google.android.material.R
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.button.MaterialButtonGroup
 import org.oxycblt.auxio.util.fixDoubleRipple
 
 /**
@@ -40,5 +41,12 @@ constructor(
 ) : MaterialButton(context, attrs, defStyleAttr) {
     init {
         fixDoubleRipple()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (parent !is MaterialButtonGroup) {
+            applyPressFeedback(PressPreset.PILL_BUTTON)
+        }
     }
 }

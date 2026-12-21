@@ -28,6 +28,8 @@ import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import org.oxycblt.auxio.R
 import org.oxycblt.auxio.databinding.ItemOnlinePlaylistBinding
+import org.oxycblt.auxio.ui.PressPreset
+import org.oxycblt.auxio.ui.applyPressFeedback
 
 class OnlinePlaylistAdapter(
     private val onPlaylistClick: (OnlinePlaylist) -> Unit,
@@ -51,6 +53,12 @@ class OnlinePlaylistAdapter(
 
     inner class ViewHolder(private val binding: ItemOnlinePlaylistBinding) :
         RecyclerView.ViewHolder(binding.root) {
+
+        init {
+            binding.root.applyPressFeedback(PressPreset.ROW)
+            binding.playlistPlayBtn.applyPressFeedback(PressPreset.PILL_BUTTON)
+            binding.playlistMenuBtn.applyPressFeedback(PressPreset.PILL_BUTTON)
+        }
 
         fun bind(playlist: OnlinePlaylist) {
             val context = binding.root.context

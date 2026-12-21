@@ -301,7 +301,7 @@
                 android:id="@+id/item_online_recently_played"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="?attr/selectableItemBackground"
+                android:background="@drawable/ui_item_ripple"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center_vertical"
@@ -357,7 +357,7 @@
                 android:id="@+id/item_online_most_played"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="?attr/selectableItemBackground"
+                android:background="@drawable/ui_item_ripple"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center_vertical"
@@ -413,7 +413,7 @@
                 android:id="@+id/item_online_favorites"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="?attr/selectableItemBackground"
+                android:background="@drawable/ui_item_ripple"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center_vertical"
@@ -670,8 +670,9 @@
             android:layout_height="wrap_content"
             android:layout_gravity="bottom"
             app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-            app:cardElevation="6dp"
-            app:strokeWidth="0dp"
+            app:cardElevation="8dp"
+            app:strokeColor="@color/ui_glass_nav_stroke"
+            app:strokeWidth="1dp"
             app:shapeAppearance="@style/ShapeAppearance.Auxio.PlaybackBar"
             android:clickable="true"
             android:focusable="true"
@@ -682,7 +683,7 @@
                 android:id="@+id/online_player_touch_area"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="?attr/selectableItemBackground"
+                android:background="@drawable/ui_card_borderless_ripple"
                 android:clickable="true"
                 android:focusable="true">
 
@@ -827,6 +828,8 @@
                         android:layout_gravity="center_vertical"
                         android:layout_marginStart="@dimen/spacing_small"
                         android:layout_marginEnd="@dimen/spacing_small"
+                        app:trackCornerRadius="2dp"
+                        app:trackThickness="3dp"
                         tools:progress="70" />
 
                 </org.oxycblt.auxio.playback.ui.ForcedLTRFrameLayout>

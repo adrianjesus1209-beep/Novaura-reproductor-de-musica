@@ -27,6 +27,8 @@ import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import org.oxycblt.auxio.R
 import org.oxycblt.auxio.databinding.ItemDownloadSongBinding
+import org.oxycblt.auxio.ui.PressPreset
+import org.oxycblt.auxio.ui.applyPressFeedback
 
 class DownloadAdapter(
     private val onPlayClick: (OnlineSong) -> Unit,
@@ -128,6 +130,10 @@ class DownloadAdapter(
 
     inner class ViewHolder(private val binding: ItemDownloadSongBinding) :
         RecyclerView.ViewHolder(binding.root) {
+
+        init {
+            binding.root.applyPressFeedback(PressPreset.ROW)
+        }
 
         fun bind(song: OnlineSong) {
             binding.songTitle.text = song.title

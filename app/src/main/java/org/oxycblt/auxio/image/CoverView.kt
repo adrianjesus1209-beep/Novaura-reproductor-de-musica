@@ -66,6 +66,7 @@ import org.oxycblt.auxio.image.coil.StackCoverComposition
 import org.oxycblt.auxio.ui.Effect
 import org.oxycblt.auxio.ui.Spatial
 import org.oxycblt.auxio.ui.UISettings
+import org.oxycblt.auxio.ui.areSystemAnimationsEnabled
 import org.oxycblt.auxio.util.getAttrColorCompat
 import org.oxycblt.auxio.util.getColorCompat
 import org.oxycblt.auxio.util.getDimenPixels
@@ -110,6 +111,9 @@ constructor(context: Context, attrs: AttributeSet? = null, @AttrRes defStyleAttr
     private val checkScaleSpring = Spatial.FAST
     private val checkAlphaSpring = Effect.FAST
     private var fadeAnimators: List<SpringAnimation>? = null
+    private var indicatorAnimator: SpringAnimation? = null
+    private val borderDrawable =
+        MaterialShapeDrawable().apply { fillColor = ColorStateList.valueOf(Color.TRANSPARENT) }
     private val indicatorMatrix = Matrix()
     private val indicatorMatrixSrc = RectF()
     private val indicatorMatrixDst = RectF()
@@ -246,6 +250,13 @@ constructor(context: Context, attrs: AttributeSet? = null, @AttrRes defStyleAttr
                 },
             )
         }
+
+        borderDrawable.apply {
+            strokeWidth = resources.displayMetrics.density * 0.8f
+            strokeColor = context.getColorCompat(R.color.ui_cover_border_stroke)
+            shapeAppearanceModel = currentShapeAppearance
+        }
+        foreground = borderDrawable
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -287,7 +298,7 @@ constructor(context: Context, attrs: AttributeSet? = null, @AttrRes defStyleAttr
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         invalidateRootAlpha()
-        playbackIndicator?.let(::invalidatePlaybackIndicatorAlpha)
+        playbackIndicator?.let { invalidatePlaybackIndicatorAlpha(it, animate = false) }
         selectionBadge?.let(::invalidateSelectionIndicatorAlpha)
     }
 
@@ -295,6 +306,8 @@ constructor(context: Context, attrs: AttributeSet? = null, @AttrRes defStyleAttr
         super.onDetachedFromWindow()
         fadeAnimators?.forEach { it.cancel() }
         fadeAnimators = null
+        indicatorAnimator?.cancel()
+        indicatorAnimator = null
         playbackIndicator?.playingDrawable?.stop()
     }
 
@@ -304,9 +317,13 @@ constructor(context: Context, attrs: AttributeSet? = null, @AttrRes defStyleAttr
     }
 
     override fun setSelected(selected: Boolean) {
+        val changed = isSelected != selected
         super.setSelected(selected)
         invalidateRootAlpha()
-        invalidatePlaybackIndicatorAlpha(playbackIndicator ?: return)
+        invalidatePlaybackIndicatorAlpha(
+            playbackIndicator ?: return,
+            animate = changed && isAttachedToWindow && areSystemAnimationsEnabled(context),
+        )
     }
 
     override fun setActivated(activated: Boolean) {
@@ -335,8 +352,18 @@ constructor(context: Context, attrs: AttributeSet? = null, @AttrRes defStyleAttr
         alpha = if (isEnabled || isSelected) 1f else 0.5f
     }
 
-    private fun invalidatePlaybackIndicatorAlpha(playbackIndicator: PlaybackIndicator) {
-        playbackIndicator.view.alpha = if (isSelected) 1f else 0f
+    private fun invalidatePlaybackIndicatorAlpha(
+        playbackIndicator: PlaybackIndicator,
+        animate: Boolean,
+    ) {
+        indicatorAnimator?.cancel()
+        val target = if (isSelected) 1f else 0f
+        if (animate) {
+            indicatorAnimator = checkAlphaSpring.alpha(playbackIndicator.view, target)
+        } else {
+            playbackIndicator.view.alpha = target
+            playbackIndicator.view.visibility = if (target == 0f) INVISIBLE else VISIBLE
+        }
     }
 
     private fun invalidateSelectionIndicatorAlpha(selectionBadge: ImageView) {
@@ -601,6 +628,7 @@ constructor(context: Context, attrs: AttributeSet? = null, @AttrRes defStyleAttr
                     shapeAppearanceModel = to
                 }
         }
+        borderDrawable.shapeAppearanceModel = to
         currentShapeAppearance = to
     }
 

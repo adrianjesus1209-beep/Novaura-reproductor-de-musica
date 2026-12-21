@@ -2,13 +2,14 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
-    android:layout_width="112dp"
+    android:layout_width="124dp"
     android:layout_height="wrap_content"
-    android:layout_marginEnd="12dp"
-    android:background="?attr/selectableItemBackgroundBorderless"
+    android:layout_marginEnd="6dp"
+    android:background="@drawable/ui_card_borderless_ripple"
     android:clickable="true"
     android:focusable="true"
-    android:orientation="vertical">
+    android:orientation="vertical"
+    android:padding="6dp">
 
     <org.oxycblt.auxio.image.CoverView
         android:id="@+id/track_cover"
@@ -21,7 +22,7 @@
         android:id="@+id/track_title"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="8dp"
         android:ellipsize="end"
         android:fontFamily="sans-serif-medium"
         android:maxLines="1"
@@ -33,7 +34,7 @@
         android:id="@+id/track_artist"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="1dp"
+        android:layout_marginTop="2dp"
         android:ellipsize="end"
         android:maxLines="1"
         android:textColor="?attr/colorOnSurfaceVariant"

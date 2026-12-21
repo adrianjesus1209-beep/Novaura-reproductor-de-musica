@@ -78,6 +78,9 @@ import org.oxycblt.auxio.playback.PlaybackViewModel
 import org.oxycblt.auxio.playback.formatDurationMs
 import org.oxycblt.auxio.playback.stats.PlaybackStatsManager
 import org.oxycblt.auxio.ui.FadingToolbarOffsetListener
+import org.oxycblt.auxio.ui.PressPreset
+import org.oxycblt.auxio.ui.animateTabEntrance
+import org.oxycblt.auxio.ui.applyPressFeedback
 import org.oxycblt.auxio.util.collect
 import org.oxycblt.auxio.util.collectImmediately
 import org.oxycblt.auxio.util.dampen
@@ -373,33 +376,55 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
         topArtistsAdapter = topArtists
         binding.homeDashboard.rvTopArtists.adapter = topArtists
 
-        binding.homeDashboard.dashboardSearchBar.setOnClickListener {
-            findNavController().navigateSafe(HomeFragmentDirections.search())
-        }
-        binding.homeDashboard.dashboardDownloadBtn.setOnClickListener {
-            findNavController().navigateSafe(HomeFragmentDirections.download())
-        }
-        binding.homeDashboard.cardFavoritesAlbum.setOnClickListener {
-            findNavController().navigateSafe(HomeFragmentDirections.showFavorites())
-        }
-        binding.homeDashboard.btnSeeFavorites.setOnClickListener {
-            findNavController().navigateSafe(HomeFragmentDirections.showFavorites())
-        }
-        binding.homeDashboard.btnPlayFavorites.setOnClickListener {
-            val songs = favoritesManager.getFavoriteSongs()
-            if (songs.isNotEmpty()) {
-                playbackModel.play(songs)
+        binding.homeDashboard.dashboardSearchBar.apply {
+            applyPressFeedback(PressPreset.CARD)
+            setOnClickListener {
+                findNavController().navigateSafe(HomeFragmentDirections.search())
             }
         }
-        binding.homeDashboard.btnShuffleFavorites.setOnClickListener {
-            val songs = favoritesManager.getFavoriteSongs()
-            if (songs.isNotEmpty()) {
-                playbackModel.shuffle(songs)
+        binding.homeDashboard.dashboardDownloadBtn.apply {
+            applyPressFeedback(PressPreset.PILL_BUTTON)
+            setOnClickListener {
+                findNavController().navigateSafe(HomeFragmentDirections.download())
             }
         }
-        binding.homeDashboard.btnSeeAllSongs.setOnClickListener {
-            homeModel.selectNavTab(HomeViewModel.NAV_TAB_SONGS)
+        binding.homeDashboard.cardFavoritesAlbum.apply {
+            applyPressFeedback(PressPreset.CARD)
+            setOnClickListener {
+                findNavController().navigateSafe(HomeFragmentDirections.showFavorites())
+            }
         }
+        binding.homeDashboard.btnSeeFavorites.apply {
+            applyPressFeedback(PressPreset.PILL_BUTTON)
+            setOnClickListener {
+                findNavController().navigateSafe(HomeFragmentDirections.showFavorites())
+            }
+        }
+        binding.homeDashboard.btnPlayFavorites.apply {
+            applyPressFeedback(PressPreset.PILL_BUTTON)
+            setOnClickListener {
+                val songs = favoritesManager.getFavoriteSongs()
+                if (songs.isNotEmpty()) {
+                    playbackModel.play(songs)
+                }
+            }
+        }
+        binding.homeDashboard.btnShuffleFavorites.apply {
+            applyPressFeedback(PressPreset.PILL_BUTTON)
+            setOnClickListener {
+                val songs = favoritesManager.getFavoriteSongs()
+                if (songs.isNotEmpty()) {
+                    playbackModel.shuffle(songs)
+                }
+            }
+        }
+        binding.homeDashboard.btnSeeAllSongs.apply {
+            applyPressFeedback(PressPreset.PILL_BUTTON)
+            setOnClickListener {
+                homeModel.selectNavTab(HomeViewModel.NAV_TAB_SONGS)
+            }
+        }
+        binding.homeIndexingContainer.applyPressFeedback(PressPreset.CARD)
 
         updateDashboardFavorites(binding)
     }
@@ -440,10 +465,14 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
     }
 
     private fun updateNavTab(tabId: Int) {
+        val previousTab = currentNavTab
         currentNavTab = tabId
         val binding = requireBinding()
 
         val isHome = tabId == HomeViewModel.NAV_TAB_HOME
+        val wasHomeVisible = binding.homeDashboard.root.isVisible
+        val wasPagerVisible = binding.homePager.isVisible
+
         binding.homeDashboard.root.isVisible = isHome
         binding.homePager.isVisible = !isHome
         binding.homeTabs.isVisible = false
@@ -462,7 +491,11 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
                 else -> getString(R.string.info_app_name)
             }
 
-        if (!isHome) {
+        if (isHome) {
+            if (!wasHomeVisible && wasPagerVisible) {
+                binding.homeDashboard.root.animateTabEntrance(offsetDp = 7f, durationMs = 165L)
+            }
+        } else {
             val targetType =
                 when (tabId) {
                     HomeViewModel.NAV_TAB_SONGS -> MusicType.SONGS
@@ -473,8 +506,14 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
                     else -> MusicType.SONGS
                 }
             val pageIndex = homeModel.currentTabTypes.indexOf(targetType)
-            if (pageIndex >= 0 && binding.homePager.currentItem != pageIndex) {
-                binding.homePager.currentItem = pageIndex
+            val pageChanged = pageIndex >= 0 && binding.homePager.currentItem != pageIndex
+            if (pageChanged) {
+                binding.homePager.setCurrentItem(pageIndex, false)
+            }
+            if (!wasPagerVisible && wasHomeVisible) {
+                binding.homePager.animateTabEntrance(offsetDp = 7f, durationMs = 165L)
+            } else if (wasPagerVisible && (pageChanged || previousTab != tabId)) {
+                binding.homePager.animateTabEntrance(offsetDp = 5f, durationMs = 150L)
             }
         }
     }

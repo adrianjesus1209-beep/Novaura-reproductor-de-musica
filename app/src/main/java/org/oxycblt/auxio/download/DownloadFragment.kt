@@ -56,9 +56,12 @@ import kotlinx.coroutines.launch
 import org.oxycblt.auxio.R
 import org.oxycblt.auxio.databinding.FragmentDownloadBinding
 import org.oxycblt.auxio.playback.PlaybackViewModel
+import org.oxycblt.auxio.ui.PressPreset
 import org.oxycblt.auxio.ui.UISettings
 import org.oxycblt.auxio.ui.ViewBindingFragment
 import org.oxycblt.auxio.ui.WallpaperHelper
+import org.oxycblt.auxio.ui.animateTabEntrance
+import org.oxycblt.auxio.ui.applyPressFeedback
 import org.oxycblt.auxio.util.context
 import org.oxycblt.auxio.util.getSystemServiceCompat
 import org.oxycblt.auxio.util.showToast
@@ -142,8 +145,9 @@ class DownloadFragment : ViewBindingFragment<FragmentDownloadBinding>() {
         setupSearch(binding)
 
         // --- ONLINE PLAYLISTS BUTTONS ---
-        binding.btnCreateOnlinePlaylist.setOnClickListener {
-            showCreatePlaylistPrompt()
+        binding.btnCreateOnlinePlaylist.apply {
+            applyPressFeedback(PressPreset.PILL_BUTTON)
+            setOnClickListener { showCreatePlaylistPrompt() }
         }
         binding.btnOnlinePlaylistSort.setOnClickListener { view ->
             showPlaylistSortMenu(view, binding)
@@ -151,11 +155,13 @@ class DownloadFragment : ViewBindingFragment<FragmentDownloadBinding>() {
         setupSmartPlaylistRows(binding)
 
         // --- DOWNLOAD QUEUE BUTTONS ---
-        binding.btnPauseAll.setOnClickListener {
-            downloadModel.pauseAllDownloads()
+        binding.btnPauseAll.apply {
+            applyPressFeedback(PressPreset.PILL_BUTTON)
+            setOnClickListener { downloadModel.pauseAllDownloads() }
         }
-        binding.btnClearCompleted.setOnClickListener {
-            downloadModel.clearCompletedDownloads()
+        binding.btnClearCompleted.apply {
+            applyPressFeedback(PressPreset.PILL_BUTTON)
+            setOnClickListener { downloadModel.clearCompletedDownloads() }
         }
 
         // --- MINI-PLAYER CONTROLS ---
@@ -181,21 +187,42 @@ class DownloadFragment : ViewBindingFragment<FragmentDownloadBinding>() {
                 override fun onTabSelected(tab: TabLayout.Tab?) {
                     when (tab?.position) {
                         0 -> {
+                            val entering = !binding.layoutTabSearch.isVisible
                             binding.layoutTabSearch.isVisible = true
                             binding.layoutTabPlaylists.isVisible = false
                             binding.layoutTabQueue.isVisible = false
+                            if (entering) {
+                                binding.layoutTabSearch.animateTabEntrance(
+                                    offsetDp = 6f,
+                                    durationMs = 155L,
+                                )
+                            }
                         }
                         1 -> {
+                            val entering = !binding.layoutTabPlaylists.isVisible
                             binding.layoutTabSearch.isVisible = false
                             binding.layoutTabPlaylists.isVisible = true
                             binding.layoutTabQueue.isVisible = false
                             hideKeyboard()
+                            if (entering) {
+                                binding.layoutTabPlaylists.animateTabEntrance(
+                                    offsetDp = 6f,
+                                    durationMs = 155L,
+                                )
+                            }
                         }
                         2 -> {
+                            val entering = !binding.layoutTabQueue.isVisible
                             binding.layoutTabSearch.isVisible = false
                             binding.layoutTabPlaylists.isVisible = false
                             binding.layoutTabQueue.isVisible = true
                             hideKeyboard()
+                            if (entering) {
+                                binding.layoutTabQueue.animateTabEntrance(
+                                    offsetDp = 6f,
+                                    durationMs = 155L,
+                                )
+                            }
                         }
                     }
                 }
@@ -309,25 +336,33 @@ class DownloadFragment : ViewBindingFragment<FragmentDownloadBinding>() {
             }
         }
 
-        binding.downloadSearchClear.setOnClickListener {
-            binding.downloadSearchInput.text?.clear()
-            debounceJob?.cancel()
-            downloadModel.search("")
-            showKeyboard(binding.downloadSearchInput)
+        binding.downloadSearchClear.apply {
+            applyPressFeedback(PressPreset.PILL_BUTTON)
+            setOnClickListener {
+                binding.downloadSearchInput.text?.clear()
+                debounceJob?.cancel()
+                downloadModel.search("")
+                showKeyboard(binding.downloadSearchInput)
+            }
         }
 
-        binding.downloadSearchBtn.setOnClickListener {
-            performSearch(binding)
+        binding.downloadSearchBtn.apply {
+            applyPressFeedback(PressPreset.PILL_BUTTON)
+            setOnClickListener { performSearch(binding) }
         }
 
-        binding.downloadSearchRetryBtn.setOnClickListener {
-            downloadModel.resetSearchFilters()
-            performSearch(binding)
+        binding.downloadSearchRetryBtn.apply {
+            applyPressFeedback(PressPreset.PILL_BUTTON)
+            setOnClickListener {
+                downloadModel.resetSearchFilters()
+                performSearch(binding)
+            }
         }
     }
 
     private fun setupMiniPlayer(binding: FragmentDownloadBinding) {
         val openListener = View.OnClickListener { showOnlinePlayer() }
+        binding.onlinePlayerCard.applyPressFeedback(PressPreset.CARD)
         binding.onlinePlayerCard.setOnClickListener(openListener)
         binding.onlinePlayerTouchArea.setOnClickListener(openListener)
         binding.onlinePlayerThumb.setOnClickListener(openListener)
@@ -536,6 +571,7 @@ class DownloadFragment : ViewBindingFragment<FragmentDownloadBinding>() {
 
         if (!binding.onlinePlayerCard.isVisible) {
             binding.onlinePlayerCard.isVisible = true
+            binding.onlinePlayerCard.animateTabEntrance(offsetDp = 12f, durationMs = 190L)
         }
 
         // Only update song metadata and thumbnail when the song actually changes!
@@ -645,12 +681,15 @@ class DownloadFragment : ViewBindingFragment<FragmentDownloadBinding>() {
     }
 
     private fun setupSmartPlaylistRows(binding: FragmentDownloadBinding) {
-        binding.itemOnlineRecentlyPlayed.setOnClickListener {
-            OnlinePlaylistDetailBottomSheet.show(
-                parentFragmentManager,
-                getString(R.string.chip_queue_recent),
-                smartKey = OnlinePlaylistDetailBottomSheet.SMART_RECENT,
-            )
+        binding.itemOnlineRecentlyPlayed.apply {
+            applyPressFeedback(PressPreset.ROW)
+            setOnClickListener {
+                OnlinePlaylistDetailBottomSheet.show(
+                    parentFragmentManager,
+                    getString(R.string.chip_queue_recent),
+                    smartKey = OnlinePlaylistDetailBottomSheet.SMART_RECENT,
+                )
+            }
         }
         binding.btnOnlineRecentMenu.setOnClickListener { anchor ->
             showSmartListMenu(
@@ -660,12 +699,15 @@ class DownloadFragment : ViewBindingFragment<FragmentDownloadBinding>() {
             )
         }
 
-        binding.itemOnlineMostPlayed.setOnClickListener {
-            OnlinePlaylistDetailBottomSheet.show(
-                parentFragmentManager,
-                getString(R.string.lbl_most_played),
-                smartKey = OnlinePlaylistDetailBottomSheet.SMART_MOST_PLAYED,
-            )
+        binding.itemOnlineMostPlayed.apply {
+            applyPressFeedback(PressPreset.ROW)
+            setOnClickListener {
+                OnlinePlaylistDetailBottomSheet.show(
+                    parentFragmentManager,
+                    getString(R.string.lbl_most_played),
+                    smartKey = OnlinePlaylistDetailBottomSheet.SMART_MOST_PLAYED,
+                )
+            }
         }
         binding.btnOnlineMostPlayedMenu.setOnClickListener { anchor ->
             showSmartListMenu(
@@ -675,14 +717,17 @@ class DownloadFragment : ViewBindingFragment<FragmentDownloadBinding>() {
             )
         }
 
-        binding.itemOnlineFavorites.setOnClickListener {
-            val fav = downloadModel.getFavoritesOnlinePlaylist()
-            OnlinePlaylistDetailBottomSheet.show(
-                parentFragmentManager,
-                getString(R.string.lbl_favorites),
-                fav?.songs ?: emptyList(),
-                fav?.id,
-            )
+        binding.itemOnlineFavorites.apply {
+            applyPressFeedback(PressPreset.ROW)
+            setOnClickListener {
+                val fav = downloadModel.getFavoritesOnlinePlaylist()
+                OnlinePlaylistDetailBottomSheet.show(
+                    parentFragmentManager,
+                    getString(R.string.lbl_favorites),
+                    fav?.songs ?: emptyList(),
+                    fav?.id,
+                )
+            }
         }
         binding.btnOnlineFavoritesMenu.setOnClickListener { anchor ->
             val fav = downloadModel.getFavoritesOnlinePlaylist()

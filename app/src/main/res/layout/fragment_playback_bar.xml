@@ -4,6 +4,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:background="@drawable/ui_card_borderless_ripple"
     tools:parentTag="androidx.constraintlayout.widget.ConstraintLayout">
 
     <org.oxycblt.auxio.image.CoverView
@@ -129,6 +130,8 @@
             android:layout_gravity="center_vertical"
             android:layout_marginStart="@dimen/spacing_small"
             android:layout_marginEnd="@dimen/spacing_small"
+            app:trackCornerRadius="2dp"
+            app:trackThickness="3dp"
             tools:progress="70" />
 
     </org.oxycblt.auxio.playback.ui.ForcedLTRFrameLayout>

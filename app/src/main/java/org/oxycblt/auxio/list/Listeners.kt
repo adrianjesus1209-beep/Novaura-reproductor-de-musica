@@ -21,6 +21,8 @@ package org.oxycblt.auxio.list
 import android.view.MotionEvent
 import android.view.View
 import androidx.recyclerview.widget.RecyclerView
+import org.oxycblt.auxio.ui.PressPreset
+import org.oxycblt.auxio.ui.applyPressFeedback
 
 /**
  * A basic listener for list interactions.
@@ -45,6 +47,7 @@ interface ClickableListListener<in T> {
      *   this [View] are routed to the listener. Defaults to the root view.
      */
     fun bind(item: T, viewHolder: RecyclerView.ViewHolder, bodyView: View = viewHolder.itemView) {
+        bodyView.applyPressFeedback(PressPreset.ROW)
         bodyView.setOnClickListener { onClick(item, viewHolder) }
     }
 }

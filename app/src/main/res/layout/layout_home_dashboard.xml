@@ -23,9 +23,10 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:fontFamily="sans-serif-black"
+            android:letterSpacing="-0.02"
             android:text="@string/lbl_home"
             android:textColor="?attr/colorOnSurface"
-            android:textSize="28sp" />
+            android:textSize="30sp" />
 
         <!-- Search Bar & Download Button -->
         <LinearLayout
@@ -38,15 +39,15 @@
             <LinearLayout
                 android:id="@+id/dashboard_search_bar"
                 android:layout_width="0dp"
-                android:layout_height="44dp"
+                android:layout_height="46dp"
                 android:layout_weight="1"
                 android:background="@drawable/ui_home_search_bg"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="14dp"
-                android:paddingEnd="14dp">
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp">
 
                 <ImageView
                     android:layout_width="20dp"
@@ -67,8 +68,8 @@
 
             <LinearLayout
                 android:id="@+id/dashboard_download_btn"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
+                android:layout_width="46dp"
+                android:layout_height="46dp"
                 android:layout_marginStart="10dp"
                 android:background="@drawable/ui_home_search_bg"
                 android:clickable="true"
@@ -122,11 +123,14 @@
                     android:id="@+id/btn_see_favorites"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:background="@drawable/ui_card_borderless_ripple"
                     android:clickable="true"
                     android:focusable="true"
                     android:fontFamily="sans-serif-medium"
-                    android:padding="4dp"
+                    android:paddingStart="10dp"
+                    android:paddingTop="5dp"
+                    android:paddingEnd="10dp"
+                    android:paddingBottom="5dp"
                     android:text="@string/lbl_see_all"
                     android:textColor="?attr/colorPrimary"
                     android:textSize="13sp" />
@@ -144,14 +148,14 @@
                 android:focusable="true"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:padding="14dp">
+                android:padding="16dp">
 
                 <!-- Cover of Favorites Album (Stacked Cover) -->
                 <org.oxycblt.auxio.image.CoverView
                     android:id="@+id/favorites_album_cover"
-                    android:layout_width="92dp"
-                    android:layout_height="92dp"
-                    android:layout_marginEnd="14dp"
+                    android:layout_width="96dp"
+                    android:layout_height="96dp"
+                    android:layout_marginEnd="16dp"
                     app:enablePlaybackIndicator="false"
                     app:enableSelectionBadge="false" />
 
@@ -222,19 +226,19 @@
                         <LinearLayout
                             android:id="@+id/btn_play_favorites"
                             android:layout_width="wrap_content"
-                            android:layout_height="30dp"
+                            android:layout_height="34dp"
                             android:background="@drawable/ui_home_fav_play_bg"
                             android:clickable="true"
                             android:focusable="true"
                             android:gravity="center"
                             android:orientation="horizontal"
-                            android:paddingStart="12dp"
-                            android:paddingEnd="12dp">
+                            android:paddingStart="14dp"
+                            android:paddingEnd="16dp">
 
                             <ImageView
-                                android:layout_width="14dp"
-                                android:layout_height="14dp"
-                                android:layout_marginEnd="4dp"
+                                android:layout_width="16dp"
+                                android:layout_height="16dp"
+                                android:layout_marginEnd="5dp"
                                 android:contentDescription="@null"
                                 android:src="@drawable/ic_play_24"
                                 app:tint="?attr/colorOnPrimary" />
@@ -245,21 +249,21 @@
                                 android:fontFamily="sans-serif-bold"
                                 android:text="@string/lbl_play"
                                 android:textColor="?attr/colorOnPrimary"
-                                android:textSize="11sp" />
+                                android:textSize="12sp" />
 
                         </LinearLayout>
 
                         <!-- Shuffle Button -->
                         <ImageView
                             android:id="@+id/btn_shuffle_favorites"
-                            android:layout_width="30dp"
-                            android:layout_height="30dp"
+                            android:layout_width="34dp"
+                            android:layout_height="34dp"
                             android:layout_marginStart="8dp"
                             android:background="@drawable/ui_home_pill_btn_bg"
                             android:clickable="true"
                             android:contentDescription="@string/lbl_shuffle"
                             android:focusable="true"
-                            android:padding="6dp"
+                            android:padding="7dp"
                             android:src="@drawable/ic_shuffle_off_24"
                             app:tint="?attr/colorOnSurface" />
 
@@ -308,11 +312,14 @@
                     android:id="@+id/btn_see_all_songs"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:background="@drawable/ui_card_borderless_ripple"
                     android:clickable="true"
                     android:focusable="true"
                     android:fontFamily="sans-serif-medium"
-                    android:padding="4dp"
+                    android:paddingStart="10dp"
+                    android:paddingTop="5dp"
+                    android:paddingEnd="10dp"
+                    android:paddingBottom="5dp"
                     android:text="@string/lbl_see_all"
                     android:textColor="?attr/colorPrimary"
                     android:textSize="13sp" />

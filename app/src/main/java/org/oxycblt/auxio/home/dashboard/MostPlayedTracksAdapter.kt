@@ -18,13 +18,15 @@
  
 package org.oxycblt.auxio.home.dashboard
 
-import android.annotation.SuppressLint
 import android.view.LayoutInflater
 import android.view.ViewGroup
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import org.oxycblt.auxio.databinding.ItemHomeMostPlayedBinding
 import org.oxycblt.auxio.music.resolve
 import org.oxycblt.auxio.music.resolveNames
+import org.oxycblt.auxio.ui.PressPreset
+import org.oxycblt.auxio.ui.applyPressFeedback
 import org.oxycblt.auxio.util.context
 import org.oxycblt.musikr.Song
 
@@ -34,11 +36,26 @@ class MostPlayedTracksAdapter(private val onSongClick: (Song) -> Unit) :
 
     private val songs = mutableListOf<Song>()
 
-    @SuppressLint("NotifyDataSetChanged")
     fun submitList(newList: List<Song>) {
+        if (songs == newList) return
+        val oldList = songs.toList()
+        val diff =
+            DiffUtil.calculateDiff(
+                object : DiffUtil.Callback() {
+                    override fun getOldListSize(): Int = oldList.size
+
+                    override fun getNewListSize(): Int = newList.size
+
+                    override fun areItemsTheSame(oldPos: Int, newPos: Int): Boolean =
+                        oldList[oldPos].uid == newList[newPos].uid
+
+                    override fun areContentsTheSame(oldPos: Int, newPos: Int): Boolean =
+                        oldList[oldPos] == newList[newPos]
+                }
+            )
         songs.clear()
         songs.addAll(newList)
-        notifyDataSetChanged()
+        diff.dispatchUpdatesTo(this)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
@@ -55,6 +72,10 @@ class MostPlayedTracksAdapter(private val onSongClick: (Song) -> Unit) :
 
     inner class ViewHolder(private val binding: ItemHomeMostPlayedBinding) :
         RecyclerView.ViewHolder(binding.root) {
+
+        init {
+            binding.root.applyPressFeedback(PressPreset.CARD)
+        }
 
         fun bind(song: Song) {
             val context = binding.context

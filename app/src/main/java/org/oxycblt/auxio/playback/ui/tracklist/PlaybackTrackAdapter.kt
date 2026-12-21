@@ -21,7 +21,6 @@ package org.oxycblt.auxio.playback.ui.tracklist
 import android.annotation.SuppressLint
 import android.graphics.Color
 import android.graphics.drawable.AnimationDrawable
-import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.ViewGroup
 import androidx.core.view.isVisible
@@ -32,6 +31,8 @@ import org.oxycblt.auxio.databinding.ItemPlaybackTrackBinding
 import org.oxycblt.auxio.music.resolve
 import org.oxycblt.auxio.music.resolveNames
 import org.oxycblt.auxio.playback.formatDurationMs
+import org.oxycblt.auxio.ui.PressPreset
+import org.oxycblt.auxio.ui.applyPressFeedback
 import org.oxycblt.auxio.util.inflater
 import org.oxycblt.musikr.Music
 import org.oxycblt.musikr.Song
@@ -147,14 +148,8 @@ class PlaybackTrackAdapter(
 class PlaybackTrackViewHolder(private val binding: ItemPlaybackTrackBinding) :
     RecyclerView.ViewHolder(binding.root) {
 
-    private val selectableBgResId: Int by lazy {
-        val typedValue = TypedValue()
-        binding.root.context.theme.resolveAttribute(
-            android.R.attr.selectableItemBackground,
-            typedValue,
-            true,
-        )
-        typedValue.resourceId
+    init {
+        binding.root.applyPressFeedback(PressPreset.ROW)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -180,7 +175,7 @@ class PlaybackTrackViewHolder(private val binding: ItemPlaybackTrackBinding) :
 
         val currentAnim = binding.trackEqualizerIcon.drawable as? AnimationDrawable
         if (isCurrent) {
-            binding.root.setBackgroundColor(0x1FFFFFFF)
+            binding.root.setBackgroundResource(R.drawable.ui_playback_track_active_bg)
             binding.trackPlayingScrim.isVisible = true
             binding.trackEqualizerIcon.isVisible = true
             if (isPlaying) {
@@ -193,11 +188,7 @@ class PlaybackTrackViewHolder(private val binding: ItemPlaybackTrackBinding) :
             }
             binding.trackName.setTextColor(Color.WHITE)
         } else {
-            if (selectableBgResId != 0) {
-                binding.root.setBackgroundResource(selectableBgResId)
-            } else {
-                binding.root.setBackgroundColor(Color.TRANSPARENT)
-            }
+            binding.root.setBackgroundResource(R.drawable.ui_playback_track_inactive_bg)
             binding.trackPlayingScrim.isVisible = false
             binding.trackEqualizerIcon.isVisible = false
             currentAnim?.stop()

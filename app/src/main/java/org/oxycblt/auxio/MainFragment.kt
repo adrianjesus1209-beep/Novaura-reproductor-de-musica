@@ -20,6 +20,7 @@ package org.oxycblt.auxio
 
 import android.annotation.SuppressLint
 import android.content.res.ColorStateList
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -37,6 +38,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
+import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.fragment.app.activityViewModels
 import androidx.navigation.findNavController
 import androidx.navigation.fragment.findNavController
@@ -73,9 +75,14 @@ import org.oxycblt.auxio.playback.PlaybackBottomSheetBehavior
 import org.oxycblt.auxio.playback.PlaybackViewModel
 import org.oxycblt.auxio.playback.queue.QueueBottomSheetBehavior
 import org.oxycblt.auxio.ui.DialogAwareNavigationListener
+import org.oxycblt.auxio.ui.Effect
+import org.oxycblt.auxio.ui.PressPreset
+import org.oxycblt.auxio.ui.Spatial
 import org.oxycblt.auxio.ui.UISettings
 import org.oxycblt.auxio.ui.ViewBindingFragment
 import org.oxycblt.auxio.ui.WallpaperHelper
+import org.oxycblt.auxio.ui.applyPressFeedback
+import org.oxycblt.auxio.ui.areSystemAnimationsEnabled
 import org.oxycblt.auxio.util.collect
 import org.oxycblt.auxio.util.collectImmediately
 import org.oxycblt.auxio.util.context
@@ -85,6 +92,7 @@ import org.oxycblt.auxio.util.getDimen
 import org.oxycblt.auxio.util.getDimenPixels
 import org.oxycblt.auxio.util.lazyReflectedMethod
 import org.oxycblt.auxio.util.navigateSafe
+import org.oxycblt.auxio.util.scale
 import org.oxycblt.auxio.util.systemBarInsetsCompat
 import org.oxycblt.auxio.util.unlikelyToBeNull
 import org.oxycblt.musikr.Music
@@ -121,6 +129,8 @@ class MainFragment :
     private var sheetRising: Boolean? = null
     private var isAtHome = true
     private var lastTabletCornerRadius = -1f
+    private var lastRenderedNavTab: Int? = null
+    private val navTabSprings = mutableListOf<SpringAnimation>()
     @Inject lateinit var uiSettings: UISettings
     @Inject lateinit var imageLoader: ImageLoader
 
@@ -286,11 +296,26 @@ class MainFragment :
         collectImmediately(playbackModel.openPanel.flow, ::handlePanel)
 
         binding.homeBottomBar?.apply {
-            navItemHome.setOnClickListener { onNavTabClicked(HomeViewModel.NAV_TAB_HOME) }
-            navItemSongs.setOnClickListener { onNavTabClicked(HomeViewModel.NAV_TAB_SONGS) }
-            navItemAlbums.setOnClickListener { onNavTabClicked(HomeViewModel.NAV_TAB_ALBUMS) }
-            navItemArtists.setOnClickListener { onNavTabClicked(HomeViewModel.NAV_TAB_ARTISTS) }
-            navItemPlaylists.setOnClickListener { onNavTabClicked(HomeViewModel.NAV_TAB_PLAYLISTS) }
+            navItemHome.apply {
+                applyPressFeedback(PressPreset.NAV_TAB)
+                setOnClickListener { onNavTabClicked(HomeViewModel.NAV_TAB_HOME) }
+            }
+            navItemSongs.apply {
+                applyPressFeedback(PressPreset.NAV_TAB)
+                setOnClickListener { onNavTabClicked(HomeViewModel.NAV_TAB_SONGS) }
+            }
+            navItemAlbums.apply {
+                applyPressFeedback(PressPreset.NAV_TAB)
+                setOnClickListener { onNavTabClicked(HomeViewModel.NAV_TAB_ALBUMS) }
+            }
+            navItemArtists.apply {
+                applyPressFeedback(PressPreset.NAV_TAB)
+                setOnClickListener { onNavTabClicked(HomeViewModel.NAV_TAB_ARTISTS) }
+            }
+            navItemPlaylists.apply {
+                applyPressFeedback(PressPreset.NAV_TAB)
+                setOnClickListener { onNavTabClicked(HomeViewModel.NAV_TAB_PLAYLISTS) }
+            }
         }
 
         collectImmediately(homeModel.currentNavTab) { tab ->
@@ -371,6 +396,10 @@ class MainFragment :
         navTabBackCallback = null
         navigationListener = null
         lastTabletCornerRadius = -1f
+        lastRenderedNavTab = null
+        navTabSprings.forEach { it.cancel() }
+        navTabSprings.clear()
+        binding.homeBottomBar?.root?.animate()?.cancel()
         binding.homeNewPlaylistFab.setChangeListener(null)
         binding.homeNewPlaylistFab.setOnActionSelectedListener(null)
     }
@@ -542,7 +571,9 @@ class MainFragment :
         val isAtHome =
             binding.exploreNavHost.findNavController().currentDestination?.id == R.id.home_fragment
         this.isAtHome = isAtHome
-        binding.homeBottomBar?.root?.isVisible = isAtHome
+        binding.homeBottomBar?.root?.let { barRoot ->
+            animateBottomBarVisibility(barRoot, isAtHome)
+        }
         val playbackSheetBehavior =
             binding.playbackSheet.coordinatorLayoutBehavior as PlaybackBottomSheetBehavior
         playbackSheetBehavior.showWithNavBar = isAtHome
@@ -572,13 +603,75 @@ class MainFragment :
         navTabBackCallback?.invalidateEnabled()
     }
 
+    private fun animateBottomBarVisibility(barRoot: View, visible: Boolean) {
+        barRoot.animate().cancel()
+        if (!areSystemAnimationsEnabled(barRoot.context)) {
+            barRoot.alpha = 1f
+            barRoot.translationY = 0f
+            barRoot.isVisible = visible
+            return
+        }
+        val slideOffsetPx = 14f * barRoot.resources.displayMetrics.density
+        if (visible) {
+            if (!barRoot.isVisible) {
+                barRoot.alpha = 0f
+                barRoot.translationY = slideOffsetPx
+                barRoot.isVisible = true
+            }
+            barRoot.animate().alpha(1f).translationY(0f).setDuration(180L).start()
+        } else if (barRoot.isVisible) {
+            barRoot
+                .animate()
+                .alpha(0f)
+                .translationY(slideOffsetPx)
+                .setDuration(140L)
+                .withEndAction {
+                    if (!this.isAtHome) {
+                        barRoot.isVisible = false
+                        barRoot.translationY = 0f
+                        barRoot.alpha = 1f
+                    }
+                }
+                .start()
+        }
+    }
+
     private fun updateBottomBarUI(selectedTab: Int) {
         val bar = requireBinding().homeBottomBar ?: return
         val context = requireContext()
         val primaryColor =
             context.getAttrColorCompat(androidx.appcompat.R.attr.colorPrimary).defaultColor
         val inactiveColor = context.getAttrColorCompat(MR.attr.colorOnSurfaceVariant).defaultColor
-        val activeIndicatorColor = ColorUtils.setAlphaComponent(primaryColor, 45)
+        val activeIndicatorColor = ColorUtils.setAlphaComponent(primaryColor, 46)
+        val pillCornerRadius = context.getDimen(R.dimen.m3_shape_corners_full)
+        val activeIconLiftPx = -1.5f * context.resources.displayMetrics.density
+
+        val shouldAnimate =
+            lastRenderedNavTab != null &&
+                lastRenderedNavTab != selectedTab &&
+                areSystemAnimationsEnabled(context)
+        lastRenderedNavTab = selectedTab
+
+        navTabSprings.forEach { it.cancel() }
+        navTabSprings.clear()
+
+        val activeTypeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        val inactiveTypeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+
+        fun ensureIndicatorDrawable(indicator: FrameLayout) {
+            val existing = indicator.background as? GradientDrawable
+            if (existing != null) {
+                existing.cornerRadius = pillCornerRadius
+                existing.setColor(activeIndicatorColor)
+            } else {
+                indicator.background =
+                    GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = pillCornerRadius
+                        setColor(activeIndicatorColor)
+                    }
+            }
+        }
 
         fun updateItem(
             indicator: FrameLayout,
@@ -586,20 +679,34 @@ class MainFragment :
             label: TextView,
             isSelected: Boolean,
         ) {
-            if (isSelected) {
-                val shape =
-                    GradientDrawable().apply {
-                        shape = GradientDrawable.RECTANGLE
-                        cornerRadius = context.getDimen(R.dimen.m3_shape_corners_large)
-                        setColor(activeIndicatorColor)
+            ensureIndicatorDrawable(indicator)
+            val tint = if (isSelected) primaryColor else inactiveColor
+            icon.imageTintList = ColorStateList.valueOf(tint)
+            label.setTextColor(tint)
+            label.typeface = if (isSelected) activeTypeface else inactiveTypeface
+
+            if (shouldAnimate) {
+                if (isSelected) {
+                    if (indicator.alpha < 0.1f || indicator.isInvisible) {
+                        indicator.scaleX = 0.55f
+                        indicator.isInvisible = false
                     }
-                indicator.background = shape
-                icon.imageTintList = ColorStateList.valueOf(primaryColor)
-                label.setTextColor(primaryColor)
+                    navTabSprings += Spatial.FAST.scaleX(indicator, 1.0f)
+                    navTabSprings += Effect.FAST.alpha(indicator, 1.0f)
+                    navTabSprings += Spatial.FAST.scale(icon, 1.08f)
+                    navTabSprings += Spatial.FAST.translateY(icon, activeIconLiftPx)
+                } else {
+                    navTabSprings += Spatial.FAST.scaleX(indicator, 0.72f)
+                    navTabSprings += Effect.FAST.alpha(indicator, 0.0f)
+                    navTabSprings += Spatial.FAST.scale(icon, 1.0f)
+                    navTabSprings += Spatial.FAST.translateY(icon, 0f)
+                }
             } else {
-                indicator.background = null
-                icon.imageTintList = ColorStateList.valueOf(inactiveColor)
-                label.setTextColor(inactiveColor)
+                indicator.scaleX = if (isSelected) 1.0f else 0.72f
+                indicator.alpha = if (isSelected) 1.0f else 0.0f
+                indicator.isInvisible = !isSelected
+                icon.scale = if (isSelected) 1.08f else 1.0f
+                icon.translationY = if (isSelected) activeIconLiftPx else 0f
             }
         }
 

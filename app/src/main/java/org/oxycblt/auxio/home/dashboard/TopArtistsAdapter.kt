@@ -18,12 +18,14 @@
  
 package org.oxycblt.auxio.home.dashboard
 
-import android.annotation.SuppressLint
 import android.view.LayoutInflater
 import android.view.ViewGroup
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import org.oxycblt.auxio.databinding.ItemHomeTopArtistBinding
 import org.oxycblt.auxio.music.resolve
+import org.oxycblt.auxio.ui.PressPreset
+import org.oxycblt.auxio.ui.applyPressFeedback
 import org.oxycblt.auxio.util.context
 import org.oxycblt.musikr.Artist
 
@@ -33,11 +35,26 @@ class TopArtistsAdapter(private val onArtistClick: (Artist) -> Unit) :
 
     private val artists = mutableListOf<Artist>()
 
-    @SuppressLint("NotifyDataSetChanged")
     fun submitList(newList: List<Artist>) {
+        if (artists == newList) return
+        val oldList = artists.toList()
+        val diff =
+            DiffUtil.calculateDiff(
+                object : DiffUtil.Callback() {
+                    override fun getOldListSize(): Int = oldList.size
+
+                    override fun getNewListSize(): Int = newList.size
+
+                    override fun areItemsTheSame(oldPos: Int, newPos: Int): Boolean =
+                        oldList[oldPos].uid == newList[newPos].uid
+
+                    override fun areContentsTheSame(oldPos: Int, newPos: Int): Boolean =
+                        oldList[oldPos] == newList[newPos]
+                }
+            )
         artists.clear()
         artists.addAll(newList)
-        notifyDataSetChanged()
+        diff.dispatchUpdatesTo(this)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
@@ -54,6 +71,10 @@ class TopArtistsAdapter(private val onArtistClick: (Artist) -> Unit) :
 
     inner class ViewHolder(private val binding: ItemHomeTopArtistBinding) :
         RecyclerView.ViewHolder(binding.root) {
+
+        init {
+            binding.root.applyPressFeedback(PressPreset.CARD)
+        }
 
         fun bind(artist: Artist) {
             val context = binding.context
