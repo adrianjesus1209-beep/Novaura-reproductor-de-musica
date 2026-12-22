@@ -31,8 +31,10 @@ import coil3.decode.DataSource
 import coil3.fetch.FetchResult
 import coil3.fetch.Fetcher
 import coil3.fetch.ImageFetchResult
+import coil3.request.Options
 import coil3.size.Size
 import coil3.size.pxOrElse
+import java.io.ByteArrayOutputStream
 import kotlin.math.min
 import kotlin.random.Random
 import kotlin.random.nextInt
@@ -55,7 +57,7 @@ abstract class CoverCompositionFetcher(
     final override suspend fun fetch(): FetchResult? {
         val squareSize =
             min(size.width.pxOrElse { 512 }, size.height.pxOrElse { 512 }).coerceAtLeast(1)
-        val targetSize = squareSize / 2
+        val targetSize = (squareSize / 2).coerceAtLeast(64)
 
         val bitmaps =
             data.covers.covers
@@ -64,11 +66,19 @@ abstract class CoverCompositionFetcher(
                 .mapNotNull { stream ->
                     stream.use { s ->
                         runCatching {
-                                val options =
-                                    BitmapFactory.Options().apply {
-                                        inSampleSize = 2
-                                    }
-                                BitmapFactory.decodeStream(s, null, options)
+                                val bytes = readBoundedBytes(s) ?: return@runCatching null
+                                val bounds =
+                                    BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                                val sampleSize =
+                                    calculateInSampleSize(
+                                        srcWidth = bounds.outWidth,
+                                        srcHeight = bounds.outHeight,
+                                        reqSize = targetSize,
+                                    )
+                                val decodeOpts =
+                                    BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
                             }
                             .getOrNull()
                     }
@@ -136,4 +146,47 @@ abstract class CoverCompositionFetcher(
 
     protected fun seededZOrder(n: Int, random: Random): List<Int> =
         (0 until n).toList().shuffled(random)
+
+    private fun readBoundedBytes(stream: java.io.InputStream): ByteArray? {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8 * 1024)
+        var total = 0
+        while (true) {
+            val read = stream.read(buffer)
+            if (read == -1) break
+            total += read
+            if (total > MAX_COMPOSITION_COVER_BYTES) {
+                return null
+            }
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
+    }
+
+    internal companion object {
+        private const val MAX_COMPOSITION_COVER_BYTES = 16 * 1024 * 1024
+
+        fun calculateInSampleSize(srcWidth: Int, srcHeight: Int, reqSize: Int): Int {
+            if (srcWidth <= 0 || srcHeight <= 0 || reqSize <= 0) {
+                return 2
+            }
+            var inSampleSize = 1
+            val halfWidth = srcWidth / 2
+            val halfHeight = srcHeight / 2
+            while (halfWidth / inSampleSize >= reqSize && halfHeight / inSampleSize >= reqSize) {
+                inSampleSize *= 2
+            }
+            return inSampleSize
+        }
+
+        fun buildCacheKey(
+            prefix: String,
+            covers: CoverCollection,
+            options: Options,
+            config: String,
+        ): String {
+            val coverIds = covers.covers.take(4).joinToString("|") { it.id }
+            return "$prefix:$coverIds.${options.size.width}.${options.size.height}.$config"
+        }
+    }
 }

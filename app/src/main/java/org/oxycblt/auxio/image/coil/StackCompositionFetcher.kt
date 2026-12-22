@@ -158,7 +158,7 @@ private constructor(context: Context, val data: StackCoverComposition, size: Siz
     class Keyer @Inject constructor() : CoilKeyer<StackCoverComposition> {
         override fun key(data: StackCoverComposition, options: Options): String {
             val config = "${data.cornerRadiusRatio}.${data.seed}.${data.backgroundColor}"
-            return "s:${data.covers.hashCode()}.${options.size.width}.${options.size.height}.$config"
+            return buildCacheKey("s", data.covers, options, config)
         }
     }
 }

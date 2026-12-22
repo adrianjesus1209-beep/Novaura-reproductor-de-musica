@@ -93,6 +93,8 @@ private constructor(
     }
 
     private val mediaSession = MediaSessionCompat(context, context.packageName)
+    private var currentQueueWindow: IntRange = IntRange.EMPTY
+    private var lastUploadedQueueSize: Int = -1
     val token: MediaSessionCompat.Token
         get() = mediaSession.sessionToken
 
@@ -137,11 +139,21 @@ private constructor(
 
     override fun onIndexMoved(index: Int) {
         updateMediaMetadata(playbackManager.currentSong, playbackManager.parent)
+        val queue = playbackManager.queue
+        if (
+            shouldRewindowQueue(
+                queueSize = queue.size,
+                activeIndex = index,
+                currentWindow = currentQueueWindow,
+            )
+        ) {
+            updateQueue(queue, index)
+        }
         invalidateSessionState()
     }
 
     override fun onQueueChanged(queue: List<Song>, index: Int, change: QueueChange) {
-        updateQueue(queue)
+        updateQueue(queue, index)
         when (change.type) {
             // Nothing special to do with mapping changes.
             QueueChange.Type.MAPPING -> {}
@@ -154,7 +166,7 @@ private constructor(
     }
 
     override fun onQueueReordered(queue: List<Song>, index: Int, isShuffled: Boolean) {
-        updateQueue(queue)
+        updateQueue(queue, index)
         invalidateSessionState()
         mediaSession.setShuffleMode(
             if (isShuffled) {
@@ -175,12 +187,15 @@ private constructor(
         sessionCoordinator.activateLocal()
         mediaSession.isActive = true
         updateMediaMetadata(playbackManager.currentSong, parent)
-        updateQueue(queue)
+        updateQueue(queue, index)
         invalidateSessionState()
     }
 
     override fun onSessionEnded() {
         L.d("Session ended, resetting media session")
+        currentQueueWindow = IntRange.EMPTY
+        lastUploadedQueueSize = -1
+        mediaSession.setQueue(emptyList())
         mediaSession.setMetadata(emptyMetadata)
         mediaSession.setPlaybackState(
             PlaybackStateCompat.Builder().setState(PlaybackStateCompat.STATE_NONE, 0, 0f).build()
@@ -326,22 +341,30 @@ private constructor(
     }
 
     /**
-     * Upload a new queue to the [MediaSessionCompat].
-     *
-     * @param queue The current queue to upload.
+     * Upload a bounded window of the queue around [activeIndex] to the [MediaSessionCompat] to keep
+     * Binder IPC transactions fast and safely below the 1 MB parcel limit on large libraries.
      */
-    private fun updateQueue(queue: List<Song>) {
-        val queueItems = queue.mapIndexed { i, song ->
-            val description =
-                song.toMediaDescription(
-                    context,
-                    { putInt(MediaSessionInterface.KEY_QUEUE_POS, i) },
-                )
-            // Store the item index so we can then use the analogous index in the
-            // playback state.
-            MediaSessionCompat.QueueItem(description, i.toLong())
+    private fun updateQueue(queue: List<Song>, activeIndex: Int) {
+        val window = computeQueueWindow(queue.size, activeIndex)
+        currentQueueWindow = window
+        lastUploadedQueueSize = queue.size
+        if (window.isEmpty()) {
+            mediaSession.setQueue(emptyList())
+            return
         }
-        L.d("Uploading ${queueItems.size} songs to MediaSession queue")
+        val queueItems =
+            ArrayList<MediaSessionCompat.QueueItem>(window.last - window.first + 1).apply {
+                for (i in window) {
+                    val song = queue[i]
+                    val description =
+                        song.toMediaDescription(
+                            context,
+                            { putInt(MediaSessionInterface.KEY_QUEUE_POS, i) },
+                        )
+                    add(MediaSessionCompat.QueueItem(description, i.toLong()))
+                }
+            }
+        L.d("Uploading ${queueItems.size}/${queue.size} songs ($window) to MediaSession queue")
         mediaSession.setQueue(queueItems)
     }
 
@@ -409,7 +432,45 @@ private constructor(
             "androidx.car.app.mediaextensions.KEY_SUBTITLE_LINK_MEDIA_ID"
         private const val KEY_DESCRIPTION_LINK_MEDIA_ID =
             "androidx.car.app.mediaextensions.KEY_DESCRIPTION_LINK_MEDIA_ID"
+        internal const val MAX_SESSION_QUEUE_ITEMS = 100
+        internal const val SESSION_QUEUE_LEADING_ITEMS = 25
+        internal const val SESSION_QUEUE_REWINDOW_MARGIN = 10
         private val emptyMetadata = MediaMetadataCompat.Builder().build()
+
+        internal fun computeQueueWindow(
+            queueSize: Int,
+            activeIndex: Int,
+            maxWindowSize: Int = MAX_SESSION_QUEUE_ITEMS,
+            leadingCount: Int = SESSION_QUEUE_LEADING_ITEMS,
+        ): IntRange {
+            if (queueSize <= 0 || maxWindowSize <= 0) {
+                return IntRange.EMPTY
+            }
+            if (queueSize <= maxWindowSize) {
+                return 0 until queueSize
+            }
+            val clampedIndex = activeIndex.coerceIn(0, queueSize - 1)
+            val maxStart = (queueSize - maxWindowSize).coerceAtLeast(0)
+            val start = (clampedIndex - leadingCount).coerceIn(0, maxStart)
+            val endInclusive = (start + maxWindowSize - 1).coerceAtMost(queueSize - 1)
+            return start..endInclusive
+        }
+
+        internal fun shouldRewindowQueue(
+            queueSize: Int,
+            activeIndex: Int,
+            currentWindow: IntRange,
+            margin: Int = SESSION_QUEUE_REWINDOW_MARGIN,
+        ): Boolean {
+            if (queueSize <= 0) return !currentWindow.isEmpty()
+            if (currentWindow.isEmpty()) return true
+            if (currentWindow.first == 0 && currentWindow.last >= queueSize - 1) return false
+            if (activeIndex !in currentWindow) return true
+            val nearStart = currentWindow.first > 0 && activeIndex - currentWindow.first <= margin
+            val nearEnd =
+                currentWindow.last < queueSize - 1 && currentWindow.last - activeIndex <= margin
+            return nearStart || nearEnd
+        }
     }
 }
 

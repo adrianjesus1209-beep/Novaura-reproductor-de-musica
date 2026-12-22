@@ -18,6 +18,7 @@
  
 package org.oxycblt.auxio
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.res.ColorStateList
 import android.graphics.Typeface
@@ -28,7 +29,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.WindowInsets
-import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.activity.BackEventCompat
@@ -43,6 +43,7 @@ import androidx.fragment.app.activityViewModels
 import androidx.navigation.findNavController
 import androidx.navigation.fragment.findNavController
 import coil3.ImageLoader
+import coil3.request.Disposable
 import coil3.request.ImageRequest
 import coil3.request.target
 import coil3.request.transformations
@@ -93,6 +94,7 @@ import org.oxycblt.auxio.util.getDimenPixels
 import org.oxycblt.auxio.util.lazyReflectedMethod
 import org.oxycblt.auxio.util.navigateSafe
 import org.oxycblt.auxio.util.scale
+import org.oxycblt.auxio.util.showToast
 import org.oxycblt.auxio.util.systemBarInsetsCompat
 import org.oxycblt.auxio.util.unlikelyToBeNull
 import org.oxycblt.musikr.Music
@@ -129,7 +131,14 @@ class MainFragment :
     private var sheetRising: Boolean? = null
     private var isAtHome = true
     private var lastTabletCornerRadius = -1f
+    private var lastCornerSize = -1f
+    private var lastTranslationZ = Float.NaN
+    private var lastScrimAlpha = -1f
+    private var lastPlaybackDraggable: Boolean? = null
     private var lastRenderedNavTab: Int? = null
+    private var navBarVisibilityAlpha = 1f
+    private var navBarVisibilityAnimator: ValueAnimator? = null
+    private var mainBlurDisposable: Disposable? = null
     private val navTabSprings = mutableListOf<SpringAnimation>()
     @Inject lateinit var uiSettings: UISettings
     @Inject lateinit var imageLoader: ImageLoader
@@ -214,7 +223,7 @@ class MainFragment :
             lastInsets = insets
             val systemBars = insets.systemBarInsetsCompat
             val bottomMargin = requireContext().getDimenPixels(R.dimen.bottom_nav_bar_margin_bottom)
-            binding.homeBottomBar?.root?.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+            binding.homeBottomBar.root.updateLayoutParams<ViewGroup.MarginLayoutParams> {
                 this.bottomMargin = bottomMargin + systemBars.bottom
             }
             insets
@@ -292,10 +301,11 @@ class MainFragment :
         collectImmediately(musicModel.indexingState, ::updateIndexerState)
         collectImmediately(listModel.selected, selectionBackCallback::invalidateEnabled)
         collectImmediately(playbackModel.song, ::updateSong)
+        collect(playbackModel.playbackError.flow, ::handlePlaybackError)
         collectImmediately(downloadModel.playerState) { syncLocalSheetForDestination() }
         collectImmediately(playbackModel.openPanel.flow, ::handlePanel)
 
-        binding.homeBottomBar?.apply {
+        binding.homeBottomBar.apply {
             navItemHome.apply {
                 applyPressFeedback(PressPreset.NAV_TAB)
                 setOnClickListener { onNavTabClicked(HomeViewModel.NAV_TAB_HOME) }
@@ -323,7 +333,7 @@ class MainFragment :
             navTabBackCallback?.invalidateEnabled()
         }
         collectImmediately(homeModel.tabTypes) { tabs ->
-            binding.homeBottomBar?.apply {
+            binding.homeBottomBar.apply {
                 navItemSongs.isVisible = org.oxycblt.auxio.music.MusicType.SONGS in tabs
                 navItemAlbums.isVisible = org.oxycblt.auxio.music.MusicType.ALBUMS in tabs
                 navItemArtists.isVisible = org.oxycblt.auxio.music.MusicType.ARTISTS in tabs
@@ -396,10 +406,19 @@ class MainFragment :
         navTabBackCallback = null
         navigationListener = null
         lastTabletCornerRadius = -1f
+        lastCornerSize = -1f
+        lastTranslationZ = Float.NaN
+        lastScrimAlpha = -1f
+        lastPlaybackDraggable = null
         lastRenderedNavTab = null
+        navBarVisibilityAlpha = 1f
+        navBarVisibilityAnimator?.cancel()
+        navBarVisibilityAnimator = null
+        mainBlurDisposable?.dispose()
+        mainBlurDisposable = null
         navTabSprings.forEach { it.cancel() }
         navTabSprings.clear()
-        binding.homeBottomBar?.root?.animate()?.cancel()
+        binding.homeBottomBar.root.animate().cancel()
         binding.homeNewPlaylistFab.setChangeListener(null)
         binding.homeNewPlaylistFab.setOnActionSelectedListener(null)
     }
@@ -451,13 +470,25 @@ class MainFragment :
         val playbackBackRatio =
             max(1 - ((1 - binding.playbackSheet.scaleX) / playbackMaxXScaleDelta), 0f)
         val playbackLastStretchRatio = min(playbackEdgeRatio * playbackBackRatio, 1f)
-        binding.mainSheetScrim.alpha = playbackLastStretchRatio
+        if (lastScrimAlpha != playbackLastStretchRatio) {
+            lastScrimAlpha = playbackLastStretchRatio
+            binding.mainSheetScrim.alpha = playbackLastStretchRatio
+        }
 
-        playbackSheetBehavior.sheetBackgroundDrawable.setCornerSize(
-            normalCornerSize * (1 - playbackLastStretchRatio)
-        )
-        binding.exploreNavHost.isInvisible = playbackLastStretchRatio == 1f
-        binding.playbackSheet.translationZ = (1 - playbackLastStretchRatio) * elevationNormal
+        val targetCornerSize = normalCornerSize * (1 - playbackLastStretchRatio)
+        if (lastCornerSize != targetCornerSize) {
+            lastCornerSize = targetCornerSize
+            playbackSheetBehavior.sheetBackgroundDrawable.setCornerSize(targetCornerSize)
+        }
+        val hideExplore = playbackLastStretchRatio == 1f
+        if (binding.exploreNavHost.isInvisible != hideExplore) {
+            binding.exploreNavHost.isInvisible = hideExplore
+        }
+        val targetTranslationZ = (1 - playbackLastStretchRatio) * elevationNormal
+        if (lastTranslationZ != targetTranslationZ) {
+            lastTranslationZ = targetTranslationZ
+            binding.playbackSheet.translationZ = targetTranslationZ
+        }
 
         if (queueSheetBehavior != null) {
             val queueRatio = max(queueSheetBehavior.calculateSlideOffset(), 0f)
@@ -483,10 +514,15 @@ class MainFragment :
             binding.queueFragment.alpha = queueInRatio
 
             if (playbackModel.song.value != null) {
-                // Playback sheet intercepts queue sheet touch events, prevent that from
-                // occurring by disabling dragging whenever the queue sheet is expanded.
-                playbackSheetBehavior.isDraggable =
-                    queueSheetBehavior.state == BackportBottomSheetBehavior.STATE_COLLAPSED
+                // Queue sheet defaults to STATE_HIDDEN (skipCollapsed = true). Allow dragging
+                // the playback sheet whenever the queue sheet is not expanded.
+                val canDragPlayback =
+                    queueSheetBehavior.state == BackportBottomSheetBehavior.STATE_HIDDEN ||
+                        queueSheetBehavior.state == BackportBottomSheetBehavior.STATE_COLLAPSED
+                if (lastPlaybackDraggable != canDragPlayback) {
+                    lastPlaybackDraggable = canDragPlayback
+                    playbackSheetBehavior.isDraggable = canDragPlayback
+                }
             }
         } else {
             // No queue sheet, fade normally based on the playback sheet
@@ -505,14 +541,27 @@ class MainFragment :
         // Fade out the playback bar and bottom bar as the panel expands.
         binding.playbackBarFragment.apply {
             // Prevent interactions when the playback bar fully fades out.
-            isInvisible = alpha == 0f
+            val hideBar = alpha == 0f
+            if (isInvisible != hideBar) {
+                isInvisible = hideBar
+            }
         }
-        binding.homeBottomBar?.root?.let { barRoot ->
-            if (isAtHome) {
-                barRoot.alpha = playbackOutRatio
-                barRoot.isInvisible = barRoot.alpha == 0f
-            } else {
+        val barRoot = binding.homeBottomBar.root
+        val effectiveBarAlpha = playbackOutRatio * navBarVisibilityAlpha
+        if (!isAtHome && navBarVisibilityAlpha <= 0.001f) {
+            if (barRoot.isVisible) {
                 barRoot.isVisible = false
+            }
+        } else {
+            if (!barRoot.isVisible) {
+                barRoot.isVisible = true
+            }
+            if (barRoot.alpha != effectiveBarAlpha) {
+                barRoot.alpha = effectiveBarAlpha
+            }
+            val hideNavBar = effectiveBarAlpha <= 0.001f
+            if (barRoot.isInvisible != hideNavBar) {
+                barRoot.isInvisible = hideNavBar
             }
         }
 
@@ -571,9 +620,7 @@ class MainFragment :
         val isAtHome =
             binding.exploreNavHost.findNavController().currentDestination?.id == R.id.home_fragment
         this.isAtHome = isAtHome
-        binding.homeBottomBar?.root?.let { barRoot ->
-            animateBottomBarVisibility(barRoot, isAtHome)
-        }
+        animateBottomBarVisibility(binding.homeBottomBar.root, isAtHome)
         val playbackSheetBehavior =
             binding.playbackSheet.coordinatorLayoutBehavior as PlaybackBottomSheetBehavior
         playbackSheetBehavior.showWithNavBar = isAtHome
@@ -604,40 +651,47 @@ class MainFragment :
     }
 
     private fun animateBottomBarVisibility(barRoot: View, visible: Boolean) {
+        navBarVisibilityAnimator?.cancel()
+        navBarVisibilityAnimator = null
         barRoot.animate().cancel()
+        val targetAlpha = if (visible) 1f else 0f
         if (!areSystemAnimationsEnabled(barRoot.context)) {
-            barRoot.alpha = 1f
+            navBarVisibilityAlpha = targetAlpha
             barRoot.translationY = 0f
             barRoot.isVisible = visible
             return
         }
         val slideOffsetPx = 14f * barRoot.resources.displayMetrics.density
+        val startAlpha = navBarVisibilityAlpha
         if (visible) {
-            if (!barRoot.isVisible) {
-                barRoot.alpha = 0f
-                barRoot.translationY = slideOffsetPx
-                barRoot.isVisible = true
+            barRoot.isVisible = true
+        }
+        if (startAlpha == targetAlpha) {
+            barRoot.translationY = 0f
+            if (!visible) {
+                barRoot.isVisible = false
             }
-            barRoot.animate().alpha(1f).translationY(0f).setDuration(180L).start()
-        } else if (barRoot.isVisible) {
-            barRoot
-                .animate()
-                .alpha(0f)
-                .translationY(slideOffsetPx)
-                .setDuration(140L)
-                .withEndAction {
-                    if (!this.isAtHome) {
+            return
+        }
+        navBarVisibilityAnimator =
+            ValueAnimator.ofFloat(startAlpha, targetAlpha).apply {
+                duration = if (visible) 180L else 140L
+                addUpdateListener { anim ->
+                    val fraction = anim.animatedValue as Float
+                    navBarVisibilityAlpha = fraction
+                    barRoot.translationY = slideOffsetPx * (1f - fraction)
+                    if (!visible && fraction <= 0.001f && !this@MainFragment.isAtHome) {
                         barRoot.isVisible = false
                         barRoot.translationY = 0f
-                        barRoot.alpha = 1f
                     }
+                    barRoot.invalidate()
                 }
-                .start()
-        }
+                start()
+            }
     }
 
     private fun updateBottomBarUI(selectedTab: Int) {
-        val bar = requireBinding().homeBottomBar ?: return
+        val bar = requireBinding().homeBottomBar
         val context = requireContext()
         val primaryColor =
             context.getAttrColorCompat(androidx.appcompat.R.attr.colorPrimary).defaultColor
@@ -658,7 +712,7 @@ class MainFragment :
         val activeTypeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         val inactiveTypeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
 
-        fun ensureIndicatorDrawable(indicator: FrameLayout) {
+        fun ensureIndicatorDrawable(indicator: View) {
             val existing = indicator.background as? GradientDrawable
             if (existing != null) {
                 existing.cornerRadius = pillCornerRadius
@@ -674,13 +728,15 @@ class MainFragment :
         }
 
         fun updateItem(
-            indicator: FrameLayout,
+            indicator: View,
             icon: ImageView,
             label: TextView,
             isSelected: Boolean,
         ) {
             ensureIndicatorDrawable(indicator)
             val tint = if (isSelected) primaryColor else inactiveColor
+            icon.isVisible = true
+            icon.alpha = 1f
             icon.imageTintList = ColorStateList.valueOf(tint)
             label.setTextColor(tint)
             label.typeface = if (isSelected) activeTypeface else inactiveTypeface
@@ -904,10 +960,19 @@ class MainFragment :
         homeModel.showOuter.consume()
     }
 
+    private fun handlePlaybackError(message: String?) {
+        if (message.isNullOrBlank()) return
+        playbackModel.playbackError.consume()
+        context?.showToast(message)
+    }
+
     private fun updateSong(song: Song?) {
         val binding = requireBinding()
         val blurBg = binding.mainBlurBackground
         val blurScrim = binding.mainBlurScrim
+        mainBlurDisposable?.dispose()
+        mainBlurDisposable = null
+
         if (WallpaperHelper.hasActiveWallpaper(uiSettings)) {
             if (song != null) {
                 tryShowSheets()
@@ -920,24 +985,48 @@ class MainFragment :
         if (song != null) {
             tryShowSheets()
             val cover = song.cover
-            if (cover != null && blurBg != null && blurScrim != null) {
+            if (cover != null) {
                 val request =
                     ImageRequest.Builder(requireContext())
                         .data(cover)
                         .transformations(BlurTransformation.DEFAULT)
                         .target(blurBg)
                         .build()
-                imageLoader.enqueue(request)
-                blurBg.animate().alpha(1f).setDuration(400).start()
-                blurScrim.animate().alpha(1f).setDuration(400).start()
+                mainBlurDisposable = imageLoader.enqueue(request)
+                blurBg.animate().cancel()
+                blurScrim.animate().cancel()
+                blurBg.animate().alpha(1f).setDuration(360).start()
+                blurScrim.animate().alpha(1f).setDuration(360).start()
             } else {
-                blurBg?.animate()?.alpha(0f)?.setDuration(300)?.start()
-                blurScrim?.animate()?.alpha(0f)?.setDuration(300)?.start()
+                blurBg.animate().cancel()
+                blurScrim.animate().cancel()
+                blurBg
+                    .animate()
+                    .alpha(0f)
+                    .setDuration(260)
+                    .withEndAction {
+                        if (playbackModel.song.value?.cover == null) {
+                            blurBg.setImageDrawable(null)
+                        }
+                    }
+                    .start()
+                blurScrim.animate().alpha(0f).setDuration(260).start()
             }
         } else {
             tryHideAllSheets()
-            blurBg?.animate()?.alpha(0f)?.setDuration(300)?.start()
-            blurScrim?.animate()?.alpha(0f)?.setDuration(300)?.start()
+            blurBg.animate().cancel()
+            blurScrim.animate().cancel()
+            blurBg
+                .animate()
+                .alpha(0f)
+                .setDuration(260)
+                .withEndAction {
+                    if (playbackModel.song.value == null) {
+                        blurBg.setImageDrawable(null)
+                    }
+                }
+                .start()
+            blurScrim.animate().alpha(0f).setDuration(260).start()
         }
     }
 
@@ -977,13 +1066,21 @@ class MainFragment :
     }
 
     private fun tryOpenPlaybackPanel() {
+        if (playbackModel.song.value == null) {
+            return
+        }
         val binding = requireBinding()
         val playbackSheetBehavior =
             binding.playbackSheet.coordinatorLayoutBehavior as PlaybackBottomSheetBehavior
 
-        if (playbackSheetBehavior.targetState == BackportBottomSheetBehavior.STATE_COLLAPSED) {
-            // Playback sheet is not expanded and not hidden, we can expand it.
+        if (
+            playbackSheetBehavior.targetState == BackportBottomSheetBehavior.STATE_COLLAPSED ||
+                playbackSheetBehavior.targetState == BackportBottomSheetBehavior.STATE_HIDDEN
+        ) {
+            // Playback sheet is collapsed or still unhiding; enable dragging and expand cleanly.
             L.d("Expanding playback sheet")
+            lastPlaybackDraggable = true
+            playbackSheetBehavior.isDraggable = true
             playbackSheetBehavior.state = BackportBottomSheetBehavior.STATE_EXPANDED
             return
         }
@@ -1108,9 +1205,10 @@ class MainFragment :
             // Make both bottom sheets non-draggable so the user can't halt the hiding event.
             queueSheetBehavior?.apply {
                 isDraggable = false
-                state = BackportBottomSheetBehavior.STATE_COLLAPSED
+                state = BackportBottomSheetBehavior.STATE_HIDDEN
             }
 
+            lastPlaybackDraggable = false
             playbackSheetBehavior.apply {
                 isDraggable = false
                 state = BackportBottomSheetBehavior.STATE_HIDDEN
@@ -1290,6 +1388,8 @@ class MainFragment :
     }
 
     private fun applyCustomWallpaper(binding: FragmentMainBinding) {
+        mainBlurDisposable?.dispose()
+        mainBlurDisposable = null
         if (!WallpaperHelper.hasActiveWallpaper(uiSettings)) {
             WallpaperHelper.clearWallpaperViews(binding.mainBlurBackground, binding.mainBlurScrim)
             binding.mainLayout.setBackgroundColor(

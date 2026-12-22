@@ -18,9 +18,12 @@
  
 package org.oxycblt.auxio.playback
 
+import android.content.Context
+import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
@@ -28,7 +31,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import org.oxycblt.auxio.AuxioService
+import org.oxycblt.auxio.IntegerTable
 import org.oxycblt.auxio.list.ListSettings
 import org.oxycblt.auxio.list.adapter.UpdateInstructions
 import org.oxycblt.auxio.playback.state.DeferredPlayback
@@ -59,6 +65,7 @@ import timber.log.Timber as L
 class PlaybackViewModel
 @Inject
 constructor(
+    @ApplicationContext private val context: Context,
     private val playbackManager: PlaybackStateManager,
     private val playbackSettings: PlaybackSettings,
     private val commandFactory: PlaybackCommand.Factory,
@@ -115,6 +122,10 @@ constructor(
      */
     val playbackDecision: Event<PlaybackDecision>
         field = MutableEvent<PlaybackDecision>()
+
+    /** A user-facing playback error message emitted when local playback fails irrecoverably. */
+    val playbackError: Event<String>
+        field = MutableEvent<String>()
 
     /**
      * The current audio session ID of the internal player. Null if no audio player is available.
@@ -192,12 +203,19 @@ constructor(
             lastPositionJob =
                 viewModelScope.launch(Dispatchers.Default) {
                     while (true) {
+                        if (positionDs.subscriptionCount.value == 0) {
+                            positionDs.subscriptionCount.first { it > 0 }
+                        }
                         positionDs.value = progression.calculateElapsedPositionMs().msToDs()
                         // Wait a deci-second for the next position tick.
                         delay(100.milliseconds)
                     }
                 }
         }
+    }
+
+    override fun onPlaybackError(message: String) {
+        playbackError.put(message)
     }
 
     override fun onRepeatModeChanged(repeatMode: RepeatMode) {
@@ -263,6 +281,7 @@ constructor(
     }
 
     private fun playItselfImpl(song: Song, shuffle: ShuffleMode) {
+        ensurePlaybackServiceRunning()
         playbackManager.play(
             requireNotNull(commandFactory.song(song, shuffle)) {
                 "Invalid playback parameters [$song $shuffle]"
@@ -289,6 +308,7 @@ constructor(
     private fun playFromArtistImpl(song: Song, artist: Artist?, shuffle: ShuffleMode) {
         val params = commandFactory.songFromArtist(song, artist, shuffle)
         if (params != null) {
+            ensurePlaybackServiceRunning()
             playbackManager.play(params)
             return
         }
@@ -301,6 +321,7 @@ constructor(
     private fun playFromGenreImpl(song: Song, genre: Genre?, shuffle: ShuffleMode) {
         val params = commandFactory.songFromGenre(song, genre, shuffle)
         if (params != null) {
+            ensurePlaybackServiceRunning()
             playbackManager.play(params)
             return
         }
@@ -436,7 +457,23 @@ constructor(
     }
 
     private fun playImpl(command: PlaybackCommand?) {
+        ensurePlaybackServiceRunning()
         playbackManager.play(requireNotNull(command) { "Invalid playback parameters" })
+    }
+
+    private fun ensurePlaybackServiceRunning() {
+        if (AuxioService.isAlive) {
+            return
+        }
+        try {
+            context.startService(
+                Intent(context, AuxioService::class.java)
+                    .setAction(AuxioService.ACTION_START)
+                    .putExtra(AuxioService.INTENT_KEY_START_ID, IntegerTable.START_ID_ACTIVITY)
+            )
+        } catch (e: Exception) {
+            L.w(e, "Unable to start AuxioService before playback command")
+        }
     }
 
     /**

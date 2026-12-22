@@ -36,4 +36,5 @@
     <color name="ui_soft_ripple">#16000000</color>
     <color name="ui_soft_ripple_on_primary">#28FFFFFF</color>
     <color name="ui_cover_border_stroke">#14000000</color>
+    <color name="ui_main_blur_scrim">#E6F6F7FB</color>
 </resources>

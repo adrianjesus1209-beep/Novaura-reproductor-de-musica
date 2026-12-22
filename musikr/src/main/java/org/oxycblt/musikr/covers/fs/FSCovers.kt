@@ -28,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.oxycblt.musikr.covers.Cover
 import org.oxycblt.musikr.covers.CoverResult
+import org.oxycblt.musikr.covers.CoverUtils
 import org.oxycblt.musikr.covers.Covers
 import org.oxycblt.musikr.covers.FDCover
 import org.oxycblt.musikr.covers.MutableCovers
@@ -56,11 +57,24 @@ class FSCovers(private val context: Context) : Covers<FDCover> {
             return CoverResult.Miss()
         }
 
-        val uri = id.substring(PREFIX.length).toUri()
+        val rawPayload = id.substring(PREFIX.length)
+        val rawUri = rawPayload.substringBefore('#')
+        val uri = rawUri.toUri()
 
-        // Check if the cover file still actually exists. Perhaps the file was deleted at some
-        // point or superceded by a new one.
+        // Check if the cover file still actually exists and is not a poisoned shared-folder cover.
         val cachedExists = verifiedUris[id]
+        val resolvedFile =
+            if (uri.scheme == "file") {
+                withContext(Dispatchers.IO) {
+                    try {
+                        resolveAllowedFile(context, uri)
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+            } else {
+                null
+            }
         val exists =
             if (cachedExists != null) {
                 cachedExists
@@ -69,9 +83,14 @@ class FSCovers(private val context: Context) : Covers<FDCover> {
                     withContext(Dispatchers.IO) {
                         try {
                             if (uri.scheme == "file") {
-                                val file =
-                                    resolveAllowedFile(context, uri) ?: return@withContext false
-                                file.isFile && file.length() > 0
+                                val file = resolvedFile ?: return@withContext false
+                                if (!file.isFile || file.length() <= 0) {
+                                    return@withContext false
+                                }
+                                if (isPoisonedSharedFolderCoverFile(context, file)) {
+                                    return@withContext false
+                                }
+                                true
                             } else {
                                 context.contentResolver.openFileDescriptor(uri, "r")?.also {
                                     it.close()
@@ -85,7 +104,8 @@ class FSCovers(private val context: Context) : Covers<FDCover> {
                 res
             }
         return if (exists) {
-            CoverResult.Hit(FolderCoverImpl(context, uri))
+            val stamp = resolvedFile?.let { "${it.lastModified()}_${it.length()}" }
+            CoverResult.Hit(FolderCoverImpl(context, uri, stamp))
         } else {
             CoverResult.Miss()
         }
@@ -110,48 +130,53 @@ class MutableFSCovers(private val context: Context) : MutableCovers<FDCover> {
     override suspend fun obtain(id: String): CoverResult<FDCover> = inner.obtain(id)
 
     override suspend fun create(file: File, metadata: Metadata): CoverResult<FDCover> {
+        val fileNameWithoutExt = file.path.name?.substringBeforeLast('.')
+        val folderName = file.path.directory.name
+        val isSharedFolder = CoverUtils.isSharedGenericFolder(folderName)
+
         // 1. SAF mode: Parent directory traversal if available
         val parent = file.parent?.await()
         if (parent != null) {
-            val bestCover =
-                parent.children.map { it to coverArtScore(it) }.maxByOrNull { it.second }
-            if (bestCover != null && bestCover.second > 0) {
-                return CoverResult.Hit(FolderCoverImpl(context, bestCover.first.uri))
+            if (fileNameWithoutExt != null) {
+                val exactMatch =
+                    parent.children.firstOrNull { child ->
+                        child.mimeType.startsWith("image/", ignoreCase = true) &&
+                            child.path.name
+                                ?.substringBeforeLast('.')
+                                ?.equals(fileNameWithoutExt, ignoreCase = true) == true
+                    }
+                if (exactMatch != null) {
+                    return CoverResult.Hit(FolderCoverImpl(context, exactMatch.uri, null))
+                }
+            }
+            if (!isSharedFolder && !CoverUtils.isSharedGenericFolder(parent.path.name)) {
+                val bestCover =
+                    parent.children.map { it to coverArtScore(it) }.maxByOrNull { it.second }
+                if (bestCover != null && bestCover.second > 0) {
+                    return CoverResult.Hit(FolderCoverImpl(context, bestCover.first.uri, null))
+                }
             }
         }
 
         // 2. Downloaded covers directory check (for songs downloaded inside Novaura)
         val downloadCoversDir = java.io.File(context.filesDir, "download_covers")
         if (downloadCoversDir.exists()) {
-            val fileNameWithoutExt = file.path.name?.substringBeforeLast('.')
-            val folderName = file.path.directory.name
             val candidates = mutableListOf<String>()
             if (fileNameWithoutExt != null) {
-                candidates.add(
-                    "file_${org.oxycblt.musikr.covers.CoverUtils.toMd5(fileNameWithoutExt)}.jpg"
-                )
-                candidates.add(
-                    "file_${org.oxycblt.musikr.covers.CoverUtils.toSafeFsName(fileNameWithoutExt)}.jpg"
-                )
-                candidates.add(
-                    "${org.oxycblt.musikr.covers.CoverUtils.toSafeFsName(fileNameWithoutExt)}.jpg"
-                )
+                candidates.add("file_${CoverUtils.toMd5(fileNameWithoutExt)}.jpg")
+                candidates.add("file_${CoverUtils.toSafeFsName(fileNameWithoutExt)}.jpg")
+                candidates.add("${CoverUtils.toSafeFsName(fileNameWithoutExt)}.jpg")
             }
-            if (folderName != null) {
-                candidates.add(
-                    "folder_${org.oxycblt.musikr.covers.CoverUtils.toMd5(folderName)}.jpg"
-                )
-                candidates.add(
-                    "folder_${org.oxycblt.musikr.covers.CoverUtils.toSafeFsName(folderName)}.jpg"
-                )
-                candidates.add(
-                    "${org.oxycblt.musikr.covers.CoverUtils.toSafeFsName(folderName)}.jpg"
-                )
+            if (folderName != null && !isSharedFolder) {
+                candidates.add("folder_${CoverUtils.toMd5(folderName)}.jpg")
+                candidates.add("folder_${CoverUtils.toSafeFsName(folderName)}.jpg")
+                candidates.add("${CoverUtils.toSafeFsName(folderName)}.jpg")
             }
             for (candidate in candidates) {
                 val coverFile = java.io.File(downloadCoversDir, candidate)
                 if (coverFile.exists() && coverFile.length() > 0) {
-                    return CoverResult.Hit(FolderCoverImpl(context, Uri.fromFile(coverFile)))
+                    val stamp = "${coverFile.lastModified()}_${coverFile.length()}"
+                    return CoverResult.Hit(FolderCoverImpl(context, Uri.fromFile(coverFile), stamp))
                 }
             }
         }
@@ -163,21 +188,35 @@ class MutableFSCovers(private val context: Context) : MutableCovers<FDCover> {
             val fullDirPath = "/$volumeStr/$dirStr"
             val dirFile = java.io.File(fullDirPath)
             if (dirFile.exists() && dirFile.isDirectory) {
-                val candidateNames =
-                    listOf(
-                        "cover.jpg",
-                        "cover.png",
-                        "folder.jpg",
-                        "folder.png",
-                        "artwork.jpg",
-                        "front.jpg",
-                    )
-                for (name in candidateNames) {
-                    val candidateFile = java.io.File(dirFile, name)
-                    if (candidateFile.exists() && candidateFile.length() > 0) {
-                        return CoverResult.Hit(
-                            FolderCoverImpl(context, Uri.fromFile(candidateFile))
+                if (fileNameWithoutExt != null) {
+                    for (ext in preferredExtensions) {
+                        val exactSibling = java.io.File(dirFile, "$fileNameWithoutExt.$ext")
+                        if (exactSibling.exists() && exactSibling.length() > 0) {
+                            val stamp = "${exactSibling.lastModified()}_${exactSibling.length()}"
+                            return CoverResult.Hit(
+                                FolderCoverImpl(context, Uri.fromFile(exactSibling), stamp)
+                            )
+                        }
+                    }
+                }
+                if (!isSharedFolder && !CoverUtils.isSharedGenericFolder(dirFile.name)) {
+                    val candidateNames =
+                        listOf(
+                            "cover.jpg",
+                            "cover.png",
+                            "folder.jpg",
+                            "folder.png",
+                            "artwork.jpg",
+                            "front.jpg",
                         )
+                    for (name in candidateNames) {
+                        val candidateFile = java.io.File(dirFile, name)
+                        if (candidateFile.exists() && candidateFile.length() > 0) {
+                            val stamp = "${candidateFile.lastModified()}_${candidateFile.length()}"
+                            return CoverResult.Hit(
+                                FolderCoverImpl(context, Uri.fromFile(candidateFile), stamp)
+                            )
+                        }
                     }
                 }
             }
@@ -227,8 +266,17 @@ class MutableFSCovers(private val context: Context) : MutableCovers<FDCover> {
     }
 }
 
-private class FolderCoverImpl(private val context: Context, private val uri: Uri) : FDCover {
-    override val id = PREFIX + uri.toString()
+private class FolderCoverImpl(
+    private val context: Context,
+    private val uri: Uri,
+    versionStamp: String? = null,
+) : FDCover {
+    override val id =
+        if (versionStamp != null) {
+            "$PREFIX$uri#v=$versionStamp"
+        } else {
+            PREFIX + uri.toString()
+        }
 
     // Implies that client will manage freeing the resources themselves.
 
@@ -272,6 +320,28 @@ private class FolderCoverImpl(private val context: Context, private val uri: Uri
 }
 
 private val allowedImageExtensions = setOf("jpg", "jpeg", "png", "webp", "bmp", "gif")
+private val genericFolderCoverNames =
+    setOf("cover.jpg", "cover.png", "folder.jpg", "folder.png", "artwork.jpg", "front.jpg")
+
+internal fun isPoisonedSharedFolderCoverFile(context: Context, file: java.io.File): Boolean {
+    val downloadCoversDir = java.io.File(context.filesDir, "download_covers").canonicalFile
+    val canonical = file.canonicalFile
+    if (canonical.path.startsWith(downloadCoversDir.path + java.io.File.separator)) {
+        val fileName = canonical.name.lowercase()
+        for (genericFolder in CoverUtils.sharedGenericFolderNames()) {
+            val md5Key = "folder_${CoverUtils.toMd5(genericFolder)}.jpg"
+            val safeFolderKey = "folder_${CoverUtils.toSafeFsName(genericFolder)}.jpg"
+            val bareKey = "${CoverUtils.toSafeFsName(genericFolder)}.jpg"
+            if (fileName == md5Key || fileName == safeFolderKey || fileName == bareKey) {
+                return true
+            }
+        }
+        return false
+    }
+    val lowerName = canonical.name.lowercase()
+    return lowerName in genericFolderCoverNames &&
+        CoverUtils.isSharedGenericFolder(canonical.parentFile?.name)
+}
 
 private fun resolveAllowedFile(context: Context, uri: Uri): java.io.File? {
     val path = uri.path ?: return null

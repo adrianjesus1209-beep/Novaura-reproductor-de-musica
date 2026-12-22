@@ -50,6 +50,9 @@ import org.oxycblt.auxio.databinding.DialogOnlinePlayerBinding
 import org.oxycblt.auxio.databinding.ItemPlaybackTrackBinding
 import org.oxycblt.auxio.playback.PlaybackViewModel
 import org.oxycblt.auxio.playback.ui.StyledSeekBar
+import org.oxycblt.auxio.ui.PressPreset
+import org.oxycblt.auxio.ui.animateTabEntrance
+import org.oxycblt.auxio.ui.applyPressFeedback
 import org.oxycblt.auxio.util.getDimenPixels
 import org.oxycblt.auxio.util.showToast
 import org.oxycblt.auxio.util.systemBarInsetsCompat
@@ -179,18 +182,24 @@ class OnlinePlayerBottomSheet : DialogFragment(), StyledSeekBar.Listener {
         }
 
         // --- YOUTUBE MUSIC SAVE BUTTONS & FILTER CHIPS ---
-        binding.btnOnlinePlaybackSave.setOnClickListener {
-            val song = downloadModel.playerState.value.song ?: return@setOnClickListener
-            showAddToPlaylistDialog(song)
+        binding.btnOnlinePlaybackSave.apply {
+            applyPressFeedback(PressPreset.PILL_BUTTON)
+            setOnClickListener {
+                val song = downloadModel.playerState.value.song ?: return@setOnClickListener
+                showAddToPlaylistDialog(song)
+            }
         }
 
-        binding.btnOnlineQueueSave.setOnClickListener {
-            val state = downloadModel.playerState.value
-            val songsToSave = displayedQueueSongs.ifEmpty {
-                downloadModel.recentOnlineSongs.value.ifEmpty { state.queue }
-            }
-            if (songsToSave.isNotEmpty()) {
-                OnlineAddToPlaylistBottomSheet.show(parentFragmentManager, songsToSave)
+        binding.btnOnlineQueueSave.apply {
+            applyPressFeedback(PressPreset.PILL_BUTTON)
+            setOnClickListener {
+                val state = downloadModel.playerState.value
+                val songsToSave = displayedQueueSongs.ifEmpty {
+                    downloadModel.recentOnlineSongs.value.ifEmpty { state.queue }
+                }
+                if (songsToSave.isNotEmpty()) {
+                    OnlineAddToPlaylistBottomSheet.show(parentFragmentManager, songsToSave)
+                }
             }
         }
 
@@ -349,13 +358,21 @@ class OnlinePlayerBottomSheet : DialogFragment(), StyledSeekBar.Listener {
         }
 
         chips.forEach { (filterId, chipView) ->
+            chipView.applyPressFeedback(PressPreset.PILL_BUTTON)
             chipView.setOnClickListener {
+                val changed = activeQueueFilter != filterId
                 activeQueueFilter = filterId
                 if (filterId == FILTER_DISCOVER) {
                     discoverShuffleSeed = System.nanoTime()
                 }
                 updateChipStyles()
                 refreshDisplayedQueue(downloadModel.playerState.value)
+                if (changed) {
+                    binding.onlinePlayerTracklist.animateTabEntrance(
+                        offsetDp = 5f,
+                        durationMs = 140L,
+                    )
+                }
             }
         }
         updateChipStyles()
@@ -481,6 +498,7 @@ class OnlinePlayerBottomSheet : DialogFragment(), StyledSeekBar.Listener {
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
             val binding =
                 ItemPlaybackTrackBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+            binding.root.applyPressFeedback(PressPreset.ROW)
             return ViewHolder(binding)
         }
 
@@ -501,7 +519,7 @@ class OnlinePlayerBottomSheet : DialogFragment(), StyledSeekBar.Listener {
                     }
                 trackNumber.isVisible = false
                 trackDuration.isVisible = false
-                trackDragHandle.isVisible = true
+                trackDragHandle.isVisible = false
 
                 bindActiveState(holder, song)
 
@@ -532,7 +550,7 @@ class OnlinePlayerBottomSheet : DialogFragment(), StyledSeekBar.Listener {
                 val anim = trackEqualizerIcon.drawable as? AnimationDrawable
 
                 if (isCurrent) {
-                    root.setBackgroundColor(0x1FFFFFFF)
+                    root.setBackgroundResource(R.drawable.ui_playback_track_active_bg)
                     trackPlayingScrim.isVisible = true
                     trackEqualizerIcon.isVisible = true
                     if (isPlaying) {
@@ -546,7 +564,7 @@ class OnlinePlayerBottomSheet : DialogFragment(), StyledSeekBar.Listener {
                     trackName.setTextColor(Color.WHITE)
                     trackSubtitle.setTextColor(0xCCFFFFFF.toInt())
                 } else {
-                    root.setBackgroundColor(Color.TRANSPARENT)
+                    root.setBackgroundResource(R.drawable.ui_playback_track_inactive_bg)
                     anim?.stop()
                     trackPlayingScrim.isVisible = false
                     trackEqualizerIcon.isVisible = false

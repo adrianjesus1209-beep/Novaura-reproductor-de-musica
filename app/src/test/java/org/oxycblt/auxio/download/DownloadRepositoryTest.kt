@@ -19,13 +19,17 @@
 package org.oxycblt.auxio.download
 
 import android.content.Context
+import io.mockk.every
 import io.mockk.mockk
+import java.io.File
+import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.oxycblt.musikr.covers.CoverUtils
 import org.schabi.newpipe.extractor.downloader.Request as ExtractorRequest
 
 class DownloadRepositoryTest {
@@ -161,5 +165,42 @@ class DownloadRepositoryTest {
             )
 
         assertEquals(listOf(unknownDurationSong, standardSong), filtered)
+    }
+
+    @Test
+    fun purgeSharedFolderCovers_deletesGenericFolderCoversAndKeepsPerFileAndAlbumCovers() {
+        val tempRoot = Files.createTempDirectory("novaura_covers_test").toFile()
+        try {
+            val coversDir = File(tempRoot, "download_covers").apply { mkdirs() }
+            val poisonedNovaura =
+                File(coversDir, "folder_${CoverUtils.toMd5("Novaura")}.jpg").apply {
+                    writeBytes(byteArrayOf(1, 2, 3))
+                }
+            val poisonedDownload =
+                File(coversDir, "folder_${CoverUtils.toMd5("Download")}.jpg").apply {
+                    writeBytes(byteArrayOf(4, 5, 6))
+                }
+            val perFileCover =
+                File(coversDir, "file_${CoverUtils.toMd5("Artist - Song")}.jpg").apply {
+                    writeBytes(byteArrayOf(7, 8, 9))
+                }
+            val dedicatedFolderCover =
+                File(coversDir, "folder_${CoverUtils.toMd5("Artist - Unique Song")}.jpg").apply {
+                    writeBytes(byteArrayOf(10, 11, 12))
+                }
+
+            val ctx = mockk<Context>(relaxed = true) { every { filesDir } returns tempRoot }
+            val repo = DownloadRepository(ctx)
+
+            assertTrue(repo.purgeSharedFolderCovers())
+            assertFalse(poisonedNovaura.exists())
+            assertFalse(poisonedDownload.exists())
+            assertTrue(perFileCover.exists())
+            assertTrue(dedicatedFolderCover.exists())
+            // Second run finds nothing else to purge.
+            assertFalse(repo.purgeSharedFolderCovers())
+        } finally {
+            tempRoot.deleteRecursively()
+        }
     }
 }

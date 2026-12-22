@@ -206,6 +206,8 @@ sealed interface StateAck {
     data object RepeatModeChanged : StateAck
 
     data object SessionEnded : StateAck
+
+    data class PlaybackError(val message: String) : StateAck
 }
 
 /**

@@ -555,5 +555,6 @@
     <string name="chip_queue_recent">Recién escuchadas</string>
     <string name="chip_queue_popular">Popular</string>
     <string name="chip_queue_discover">Canciones por descubrir</string>
+    <string name="msg_playback_error">No se pudo reproducir esta canción</string>
 </resources>
 

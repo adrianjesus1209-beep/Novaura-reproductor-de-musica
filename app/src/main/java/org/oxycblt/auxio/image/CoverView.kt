@@ -32,6 +32,7 @@ import android.graphics.drawable.Drawable
 import android.util.AttributeSet
 import android.util.Size
 import android.view.Gravity
+import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import androidx.annotation.AttrRes
@@ -39,7 +40,6 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.Px
 import androidx.core.graphics.drawable.DrawableCompat
 import androidx.core.view.children
-import androidx.core.view.doOnLayout
 import androidx.core.view.isEmpty
 import androidx.core.view.updateMarginsRelative
 import androidx.core.widget.ImageViewCompat
@@ -114,6 +114,10 @@ constructor(context: Context, attrs: AttributeSet? = null, @AttrRes defStyleAttr
     private var indicatorAnimator: SpringAnimation? = null
     private val borderDrawable =
         MaterialShapeDrawable().apply { fillColor = ColorStateList.valueOf(Color.TRANSPARENT) }
+    private val borderOverlay: View
+    private var pendingLayoutListener: View.OnLayoutChangeListener? = null
+    private var bindGeneration = 0L
+    private var lastCoverKey: String? = null
     private val indicatorMatrix = Matrix()
     private val indicatorMatrixSrc = RectF()
     private val indicatorMatrixDst = RectF()
@@ -163,6 +167,12 @@ constructor(context: Context, attrs: AttributeSet? = null, @AttrRes defStyleAttr
             ImageView(context, attrs).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
             }
+        borderOverlay =
+            View(context).apply {
+                isClickable = false
+                isFocusable = false
+                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
 
         // Initialize the playback indicator if enabled.
         playbackIndicator =
@@ -205,10 +215,21 @@ constructor(context: Context, attrs: AttributeSet? = null, @AttrRes defStyleAttr
             addView(image)
         }
 
+        borderDrawable.apply {
+            strokeWidth = resources.displayMetrics.density * 0.8f
+            strokeColor = context.getColorCompat(R.color.ui_cover_border_stroke)
+            shapeAppearanceModel = currentShapeAppearance
+        }
+        borderOverlay.background = borderDrawable
+        addView(
+            borderOverlay,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
+        )
+
         playbackIndicator?.run { addView(view) }
 
         for (child in children) {
-            if (child == selectionBadge) {
+            if (child == selectionBadge || child == borderOverlay) {
                 continue
             }
             if (child == playbackIndicator?.view) {
@@ -236,7 +257,7 @@ constructor(context: Context, attrs: AttributeSet? = null, @AttrRes defStyleAttr
         }
 
         // The selection badge has it's own background we don't want overridden, add it after
-        // all other elements.
+        // all other elements so the cover border never overlaps it.
         selectionBadge?.let {
             addView(
                 it,
@@ -250,13 +271,6 @@ constructor(context: Context, attrs: AttributeSet? = null, @AttrRes defStyleAttr
                 },
             )
         }
-
-        borderDrawable.apply {
-            strokeWidth = resources.displayMetrics.density * 0.8f
-            strokeColor = context.getColorCompat(R.color.ui_cover_border_stroke)
-            shapeAppearanceModel = currentShapeAppearance
-        }
-        foreground = borderDrawable
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -304,6 +318,7 @@ constructor(context: Context, attrs: AttributeSet? = null, @AttrRes defStyleAttr
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        cancelPendingLayout()
         fadeAnimators?.forEach { it.cancel() }
         fadeAnimators = null
         indicatorAnimator?.cancel()
@@ -387,10 +402,11 @@ constructor(context: Context, attrs: AttributeSet? = null, @AttrRes defStyleAttr
      */
     fun bind(song: Song) =
         bindImpl(
-            { song.cover },
-            context.getString(R.string.desc_album_cover, song.album.name),
-            R.drawable.ic_album_24,
-            squareishShapeAppearance,
+            coverKey = "song:${song.cover?.id ?: "none"}",
+            img = { song.cover },
+            desc = context.getString(R.string.desc_album_cover, song.album.name),
+            errorRes = R.drawable.ic_album_24,
+            shapeAppearanceModel = squareishShapeAppearance,
         )
 
     /**
@@ -399,21 +415,25 @@ constructor(context: Context, attrs: AttributeSet? = null, @AttrRes defStyleAttr
      * @param album The [Album] to bind to the view.
      */
     fun bind(album: Album) {
+        val dominantCover =
+            album.covers.covers
+                .groupBy { it.id }
+                .entries
+                .sortedWith(
+                    compareByDescending<Map.Entry<String, List<org.oxycblt.musikr.covers.Cover>>> {
+                            it.value.size
+                        }
+                        .thenBy { it.key }
+                )
+                .firstOrNull()
+                ?.value
+                ?.firstOrNull()
         bindImpl(
-            {
-                // Generally it's not desirable for many albums to show all of their covers since
-                // unlike artists/genres they don't really change. Therefore just pick the most
-                // "prominent" cover (the one with the most instances) and load that like you
-                // would a song instead.
-                album.covers.covers
-                    .groupBy { it.id }
-                    .maxByOrNull { it.value.size }
-                    ?.value
-                    ?.firstOrNull()
-            },
-            context.getString(R.string.desc_album_cover, album.name),
-            R.drawable.ic_album_24,
-            squareishShapeAppearance,
+            coverKey = "album:${dominantCover?.id ?: "none"}",
+            img = { dominantCover },
+            desc = context.getString(R.string.desc_album_cover, album.name),
+            errorRes = R.drawable.ic_album_24,
+            shapeAppearanceModel = squareishShapeAppearance,
         )
     }
 
@@ -423,11 +443,14 @@ constructor(context: Context, attrs: AttributeSet? = null, @AttrRes defStyleAttr
      * @param artist The [Artist] to bind to the view.
      */
     fun bind(artist: Artist) {
+        val artistKey =
+            "artist:${artist.uid}:${artist.covers.covers.take(4).joinToString("|") { it.id }}"
         // For artists we both engage in circle cropping but also arrange them
         // in a "smattering" of random rotation/tilt to give the feeling of a messy
         // stack of vinyl.
         bindImpl(
-            { size ->
+            coverKey = artistKey,
+            img = { size ->
                 SmatteringCoverComposition(
                     artist.covers,
                     responsiveCornerRatio(size),
@@ -435,9 +458,9 @@ constructor(context: Context, attrs: AttributeSet? = null, @AttrRes defStyleAttr
                     backgroundColor(),
                 )
             },
-            context.getString(R.string.desc_artist_image, artist.name),
-            R.drawable.ic_artist_24,
-            circularShapeAppearance,
+            desc = context.getString(R.string.desc_artist_image, artist.name),
+            errorRes = R.drawable.ic_artist_24,
+            shapeAppearanceModel = circularShapeAppearance,
         )
     }
 
@@ -446,11 +469,14 @@ constructor(context: Context, attrs: AttributeSet? = null, @AttrRes defStyleAttr
      *
      * @param genre The [Genre] to bind to the view.
      */
-    fun bind(genre: Genre) =
+    fun bind(genre: Genre) {
+        val genreKey =
+            "genre:${genre.uid}:${genre.covers.covers.take(4).joinToString("|") { it.id }}"
         // Genres are organized like a "gallery" of various covers that overlap eachother,
         // as if they were framed on a wall.
         bindImpl(
-            { size ->
+            coverKey = genreKey,
+            img = { size ->
                 GalleryCoverCollection(
                     genre.covers,
                     genre.uid.toString().hashCode(),
@@ -458,21 +484,25 @@ constructor(context: Context, attrs: AttributeSet? = null, @AttrRes defStyleAttr
                     backgroundColor(),
                 )
             },
-            context.getString(R.string.desc_genre_image, genre.name),
-            R.drawable.ic_genre_24,
-            squareishShapeAppearance,
+            desc = context.getString(R.string.desc_genre_image, genre.name),
+            errorRes = R.drawable.ic_genre_24,
+            shapeAppearanceModel = squareishShapeAppearance,
         )
+    }
 
     /**
      * Bind a [Playlist]'s image to this view.
      *
      * @param playlist the [Playlist] to bind.
      */
-    fun bind(playlist: Playlist) =
+    fun bind(playlist: Playlist) {
+        val playlistKey =
+            "playlist:${playlist.uid}:${playlist.covers.covers.take(4).joinToString("|") { it.id }}"
         // Playlists are organized in a straight diagonal stack to give the appearance of an
         // "orderly" pile of covers.
         bindImpl(
-            { size ->
+            coverKey = playlistKey,
+            img = { size ->
                 StackCoverComposition(
                     playlist.covers,
                     responsiveCornerRatio(size),
@@ -480,10 +510,11 @@ constructor(context: Context, attrs: AttributeSet? = null, @AttrRes defStyleAttr
                     backgroundColor(),
                 )
             },
-            context.getString(R.string.desc_playlist_image, playlist.name),
-            R.drawable.ic_playlist_24,
-            squareishShapeAppearance,
+            desc = context.getString(R.string.desc_playlist_image, playlist.name),
+            errorRes = R.drawable.ic_playlist_24,
+            shapeAppearanceModel = squareishShapeAppearance,
         )
+    }
 
     /**
      * Bind the covers of a generic list of [Song]s.
@@ -498,34 +529,56 @@ constructor(context: Context, attrs: AttributeSet? = null, @AttrRes defStyleAttr
         desc: String,
         @DrawableRes errorRes: Int,
         uidSeed: Int = songs.hashCode(),
-    ) =
+    ) {
+        val coverCollection = CoverCollection.from(songs.mapNotNull { it.cover })
+        val listKey = "songs:$uidSeed:${coverCollection.covers.take(4).joinToString("|") { it.id }}"
         bindImpl(
-            { size ->
+            coverKey = listKey,
+            img = { size ->
                 StackCoverComposition(
-                    CoverCollection.from(songs.mapNotNull { it.cover }),
+                    coverCollection,
                     responsiveCornerRatio(size),
                     uidSeed,
                     backgroundColor(),
                 )
             },
-            desc,
-            errorRes,
-            squareishShapeAppearance,
+            desc = desc,
+            errorRes = errorRes,
+            shapeAppearanceModel = squareishShapeAppearance,
         )
+    }
+
+    private fun cancelPendingLayout() {
+        pendingLayoutListener?.let { removeOnLayoutChangeListener(it) }
+        pendingLayoutListener = null
+    }
 
     private fun bindImpl(
+        coverKey: String,
         img: (Size) -> Any?,
         desc: String,
         @DrawableRes errorRes: Int,
         shapeAppearanceModel: ShapeAppearanceModel,
     ) {
+        cancelPendingLayout()
+        val generation = ++bindGeneration
+        val coverChanged = lastCoverKey != coverKey
+        if (coverChanged) {
+            lastCoverKey = coverKey
+            // Immediately cancel any previous request and clear the recycled artwork so a
+            // different album cover never lingers or crossfades into the new track.
+            CoilUtils.dispose(image)
+            image.setImageDrawable(null)
+        }
         // prep proper shape to use if necessary. be safe and do it now
         // idk if doing it at layout time will cause issues
         updateShapeAppearance(shapeAppearanceModel)
-        bindWait(img, desc, errorRes, shapeAppearanceModel)
+        bindWait(generation, coverKey, img, desc, errorRes, shapeAppearanceModel)
     }
 
     private fun bindWait(
+        generation: Long,
+        coverKey: String,
         img: (Size) -> Any?,
         desc: String,
         @DrawableRes errorRes: Int,
@@ -537,7 +590,32 @@ constructor(context: Context, attrs: AttributeSet? = null, @AttrRes defStyleAttr
         if (size != null) {
             bindSized(img, desc, errorRes, size, shapeAppearanceModel)
         } else {
-            doOnLayout { bindImpl(img, desc, errorRes, shapeAppearanceModel) }
+            val listener =
+                object : View.OnLayoutChangeListener {
+                    override fun onLayoutChange(
+                        v: View,
+                        left: Int,
+                        top: Int,
+                        right: Int,
+                        bottom: Int,
+                        oldLeft: Int,
+                        oldTop: Int,
+                        oldRight: Int,
+                        oldBottom: Int,
+                    ) {
+                        removeOnLayoutChangeListener(this)
+                        if (pendingLayoutListener === this) {
+                            pendingLayoutListener = null
+                        }
+                        if (generation != bindGeneration || lastCoverKey != coverKey) {
+                            return
+                        }
+                        val laidOutSize = resolveSize() ?: return
+                        bindSized(img, desc, errorRes, laidOutSize, shapeAppearanceModel)
+                    }
+                }
+            pendingLayoutListener = listener
+            addOnLayoutChangeListener(listener)
         }
     }
 
@@ -609,7 +687,7 @@ constructor(context: Context, attrs: AttributeSet? = null, @AttrRes defStyleAttr
             return
         }
         for (child in children) {
-            if (child == selectionBadge) {
+            if (child == selectionBadge || child == borderOverlay) {
                 continue
             }
             if (child == playbackIndicator?.view) {

@@ -51,6 +51,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
+import org.oxycblt.auxio.R
 import org.oxycblt.auxio.image.ImageSettings
 import org.oxycblt.auxio.music.FavoritesManager
 import org.oxycblt.auxio.music.MusicRepository
@@ -98,6 +99,8 @@ class ExoPlaybackStateHolder(
     private var currentSaveJob: Job? = null
     private var openAudioEffectSession = false
     private val failedMediaItemIndices = mutableSetOf<Int>()
+    @Volatile private var sessionGeneration = 0L
+    private var isReplacingQueue = false
 
     var sessionOngoing = false
         private set
@@ -334,39 +337,64 @@ class ExoPlaybackStateHolder(
     }
 
     override fun newPlayback(command: PlaybackCommand) {
+        sessionGeneration++
+        currentSaveJob?.cancel()
+        currentSaveJob = null
         parent = command.parent
         failedMediaItemIndices.clear()
         val items = command.queue.map { it.buildMediaItem() }
-        runCatching {
-                // Force a clean player lifecycle per track, mirroring a MediaPlayer
-                // stop() -> reset() -> setDataSource() -> prepareAsync() -> onPrepared -> start().
-                // stop() drops the player back to the idle state so no residual error/prepared
-                // state from a previous session can ever block the new queue.
-                player.stop()
-                player.clearMediaItems()
-                player.shuffleModeEnabled = command.shuffled
-                player.setMediaItems(items)
-                val startIndex =
-                    command.song
-                        ?.let { command.queue.indexOf(it) }
-                        .also { check(it != -1) { "Start song not in queue" } }
-                if (command.shuffled) {
-                    player.setShuffleOrder(BetterShuffleOrder(command.queue.size, startIndex ?: -1))
-                }
-                val target =
-                    startIndex ?: player.currentTimeline.getFirstWindowIndex(command.shuffled)
-                player.seekTo(target, C.TIME_UNSET)
-                player.prepare()
-                player.play()
-            }
-            .onFailure {
-                L.e("[PLAYBACK_ERROR] Failed to start a new playback session", it)
+        val startIndex =
+            command.song
+                ?.let { command.queue.indexOf(it) }
+                .also { check(it != -1) { "Start song not in queue" } }
+
+        isReplacingQueue = true
+        val started =
+            try {
                 runCatching {
-                    player.stop()
-                    player.setMediaItems(listOf())
-                }
+                        player.shuffleModeEnabled = command.shuffled
+                        if (startIndex != null) {
+                            player.setMediaItems(items, startIndex, C.TIME_UNSET)
+                        } else {
+                            player.setMediaItems(items, true)
+                        }
+                        if (command.shuffled) {
+                            player.setShuffleOrder(
+                                BetterShuffleOrder(command.queue.size, startIndex ?: -1)
+                            )
+                        }
+                        val target =
+                            startIndex
+                                ?: player.currentTimeline.getFirstWindowIndex(command.shuffled)
+                        if (startIndex == null && target in items.indices) {
+                            player.seekTo(target, C.TIME_UNSET)
+                        }
+                        player.prepare()
+                        player.play()
+                        sessionOngoing = items.isNotEmpty()
+                        true
+                    }
+                    .getOrElse { error ->
+                        L.e("[PLAYBACK_ERROR] Failed to start a new playback session", error)
+                        runCatching {
+                            player.stop()
+                            player.setMediaItems(listOf())
+                        }
+                        sessionOngoing = false
+                        false
+                    }
+            } finally {
+                isReplacingQueue = false
             }
+
         playbackManager.ack(this, StateAck.NewPlayback)
+        playbackManager.ack(this, StateAck.ProgressionChanged)
+        if (!started) {
+            playbackManager.ack(
+                this,
+                StateAck.PlaybackError(context.getString(R.string.msg_playback_error)),
+            )
+        }
         deferSave()
     }
 
@@ -518,6 +546,7 @@ class ExoPlaybackStateHolder(
         repeatMode: RepeatMode,
         ack: StateAck.NewPlayback?,
     ) {
+        sessionGeneration++
         var sendNewPlaybackEvent = false
         var shouldSeek = false
         if (this.parent != parent) {
@@ -560,13 +589,19 @@ class ExoPlaybackStateHolder(
     }
 
     override fun endSession() {
-        // This session has ended, so we need to reset this flag for when the next
-        // session starts.
+        // Capture a generation token so an async save callback from an earlier endSession()
+        // can never stop or clear a newer song opened by the user while the save was in flight.
+        val capturedGeneration = ++sessionGeneration
         playbackManager.playing(false)
         save {
-            // User could feasibly start playing again if they were fast enough, so
-            // we need to avoid stopping the foreground state if that's the case.
-            if (!playbackManager.progression.isPlaying) {
+            if (
+                shouldFinalizeSessionEnd(
+                    capturedGeneration = capturedGeneration,
+                    currentGeneration = sessionGeneration,
+                    playWhenReady = player.playWhenReady,
+                    isPlaying = playbackManager.progression.isPlaying,
+                )
+            ) {
                 // Completely close out the session instead of merely pausing: stop the
                 // player (releasing the audio focus) and clear the queue so that the
                 // current track is removed from the UI as well.
@@ -580,6 +615,7 @@ class ExoPlaybackStateHolder(
     }
 
     override fun reset(ack: StateAck.NewPlayback) {
+        sessionGeneration++
         failedMediaItemIndices.clear()
         player.stop()
         player.setMediaItems(listOf())
@@ -647,6 +683,9 @@ class ExoPlaybackStateHolder(
 
     override fun onEvents(player: Player, events: Player.Events) {
         super.onEvents(player, events)
+        if (isReplacingQueue) {
+            return
+        }
 
         // So many actions trigger progression changes that it becomes easier just to handle it
         // in an ExoPlayer callback anyway. This doesn't really cause issues anywhere.
@@ -701,11 +740,16 @@ class ExoPlaybackStateHolder(
     }
 
     private fun stopAfterError() {
+        sessionGeneration++
         player.stop()
         player.setMediaItems(listOf())
         failedMediaItemIndices.clear()
         sessionOngoing = false
         playbackManager.ack(this, StateAck.NewPlayback)
+        playbackManager.ack(
+            this,
+            StateAck.PlaybackError(context.getString(R.string.msg_playback_error)),
+        )
         playbackManager.ack(this, StateAck.SessionEnded)
     }
 
@@ -912,8 +956,15 @@ class ExoPlaybackStateHolder(
         }
     }
 
-    private companion object {
+    internal companion object {
         const val SAVE_BUFFER = 5000L
         const val EXTRA_DURATION_MS = "durationMs"
+
+        fun shouldFinalizeSessionEnd(
+            capturedGeneration: Long,
+            currentGeneration: Long,
+            playWhenReady: Boolean,
+            isPlaying: Boolean,
+        ): Boolean = capturedGeneration == currentGeneration && !playWhenReady && !isPlaying
     }
 }

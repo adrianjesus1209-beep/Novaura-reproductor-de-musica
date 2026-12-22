@@ -239,7 +239,12 @@ class DownloadFragment : ViewBindingFragment<FragmentDownloadBinding>() {
         downloadAdapter =
             DownloadAdapter(
                 onPlayClick = { song ->
-                    downloadModel.playOnline(song)
+                    val activeOnline = downloadModel.playerState.value.song
+                    if (activeOnline?.webUrl == song.webUrl) {
+                        showOnlinePlayer()
+                    } else {
+                        downloadModel.playOnline(song)
+                    }
                 },
                 onDownloadClick = { song ->
                     checkNotificationPermission()

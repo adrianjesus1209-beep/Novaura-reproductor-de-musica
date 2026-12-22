@@ -120,6 +120,8 @@ class PlaybackPanelFragment :
     private val listModel: ListViewModel by activityViewModels()
     private val queueModel: QueueViewModel by viewModels()
     private var blurDisposable: Disposable? = null
+    private var pagerGeneration = 0L
+    private var pendingPagerRunnable: Runnable? = null
     private var trackTouchHelper: ItemTouchHelper? = null
     private val trackAdapter =
         PlaybackTrackAdapter(
@@ -253,7 +255,7 @@ class PlaybackPanelFragment :
         }
         binding.playbackSkipNext.setOnClickListener { playbackModel.next() }
         binding.playbackShuffle.setOnClickListener { playbackModel.toggleShuffled() }
-        binding.btnPlaybackSave?.apply {
+        binding.btnPlaybackSave.apply {
             applyPressFeedback(PressPreset.PILL_BUTTON)
             setOnClickListener {
                 val song = playbackModel.song.value ?: return@setOnClickListener
@@ -414,6 +416,9 @@ class PlaybackPanelFragment :
     //    }
 
     override fun onDestroyBinding(binding: FragmentPlaybackPanelBinding) {
+        pendingPagerRunnable?.let { binding.playbackPager.removeCallbacks(it) }
+        pendingPagerRunnable = null
+        pagerGeneration++
         blurDisposable?.dispose()
         blurDisposable = null
         binding.playbackRepeat.clearPendingIcon()
@@ -526,82 +531,92 @@ class PlaybackPanelFragment :
     }
 
     private fun updatePager(queue: PagerQueue) {
-        // Right now there's easily 140ms of frame skipping when going next/prev. This is primarily
-        // the fault of specifically the nested bottom sheet UI setup, which is intractable to
-        // optimize. If I don't do multiple remeasures/relayouts on every slightest state
-        // instability
-        // I will suddenly encounter insane issues where the sheet fails to measure, appears below
-        // the sidebar, flies away, not changing with ui scale, etc, often only on third-party OEM
-        // ROMs that randomly mangle  SDK APIs and the SystemUI chrome for no reason.
-        //
-        // Historically this was not an issue, as I did not animate next/prev. Now I do, and it's
-        // highly noticeable. So at least for plain next/prev I have to hack around it, do not
-        // execute any transition until the state has fully adjudicated and laid out the UI. It's
-        // not effective for swiping but there's nothing I can do there.
-        //
-        // Eventually one day Claude Fable 6.7 will probably be able to figure out that you need to
-        // reflect into System.FoobaCrumbo::beegieConnector(GoolaUtils.PlubBud) and call it
-        // specifically with 0x189B31FA alongside disabling the AndroidX Helpo SuperCharge by
-        // manually clobbering `BottomSheetM2InternalBoogieCompat::scrimbloManager` to null for it
-        // to not actually randomly mangle the sheets and do it in 1 clean layout, but for now I
-        // must do this to keep my sanity.
-        //
-        // Actual snippet here was codex, just cleaned & adapted it / cognitive ownership
-        requireBinding().playbackPager.apply {
-            if (!isAttachedToWindow) {
-                post { updatePagerImpl(queue) }
-                return
+        val pager = requireBinding().playbackPager
+        pendingPagerRunnable?.let { pager.removeCallbacks(it) }
+        val generation = ++pagerGeneration
+        val runnable = Runnable {
+            pendingPagerRunnable = null
+            if (generation == pagerGeneration) {
+                updatePagerImpl(generation)
             }
+        }
+        pendingPagerRunnable = runnable
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isHardwareAccelerated) {
-                // New version using post-Q frame hooks
-                viewTreeObserver.registerFrameCommitCallback {
-                    post { postOnAnimation { updatePagerImpl(queue) } }
+        if (!pager.isAttachedToWindow) {
+            pager.post(runnable)
+            return
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && pager.isHardwareAccelerated) {
+            pager.viewTreeObserver.registerFrameCommitCallback {
+                if (generation != pagerGeneration) return@registerFrameCommitCallback
+                pager.post {
+                    if (generation == pagerGeneration) {
+                        pager.postOnAnimation(runnable)
+                    }
                 }
-                postInvalidateOnAnimation()
-            } else {
-                // Let current layout happen, then wait for the next to conclude
-                postOnAnimation { postOnAnimation { updatePagerImpl(queue) } }
+            }
+            pager.postInvalidateOnAnimation()
+        } else {
+            pager.postOnAnimation {
+                if (generation == pagerGeneration) {
+                    pager.postOnAnimation(runnable)
+                }
             }
         }
     }
 
-    private fun updatePagerImpl(queue: PagerQueue) {
+    private fun updatePagerImpl(generation: Long) {
         // Android insanity means this may be executed after view destruction
         // but only on some devices.
         val binding = binding ?: return
+        if (generation != pagerGeneration) return
 
+        // Always read the latest StateFlow snapshot so fast back-to-back updates never apply a
+        // newer command onto an older queue snapshot.
+        val queue = playbackModel.pagerQueue.value
         val command = playbackModel.pagerCommand.consume()
+
+        fun applyScroll(targetIndex: Int?, allowSmooth: Boolean) {
+            val activeBinding = this.binding ?: return
+            if (generation != pagerGeneration) return
+            val index = targetIndex ?: return
+            val itemCount = coverPagerAdapter.itemCount
+            if (index !in 0 until itemCount) {
+                return
+            }
+            val delta = activeBinding.playbackPager.currentItem - index
+            if (delta == 0) {
+                coverPagerAdapter.setSelectedPosition(index)
+                return
+            }
+            if (allowSmooth && abs(delta) == 1) {
+                activeBinding.playbackPager.smoothScrollByPageTo(index)
+            } else {
+                activeBinding.playbackPager.setCurrentItem(index, false)
+            }
+            coverPagerAdapter.setSelectedPosition(index)
+        }
+
         if (command == null) {
-            // This probably shouldn't happen in practice, as QueueViewModel directly
-            // attaches to PlaybackStateManager and will basically always initialize
-            // with a command as a result.
-            //
-            // If it does happen we should just make sure the UI state is aligned. Don't
-            // want broken UI.
-            coverPagerAdapter.update(queue.queue, null)
-            binding.playbackPager.setCurrentItem(queue.index, false)
+            coverPagerAdapter.update(queue.queue, null) {
+                applyScroll(queue.index, allowSmooth = false)
+            }
             return
         }
 
         if (command.update != null) {
-            // queue needs to be updated.
-            coverPagerAdapter.update(queue.queue, command.update)
-        }
-
-        if (command.scroll != null) {
-            // we need to scroll, however the smooth scroll only really looks best
-            // when we are only doing next/prev due to various factors. better to
-            // just not animate on outright gotos or queue updates
-            val delta = binding.playbackPager.currentItem - command.scroll
-            if (delta == 0) {
-                // user scroll, carry on
-                return
+            coverPagerAdapter.update(queue.queue, command.update) {
+                applyScroll(command.scroll ?: queue.index, allowSmooth = false)
             }
-            if (command.update == null && abs(delta) == 1) {
-                binding.playbackPager.smoothScrollByPageTo(command.scroll)
+        } else {
+            // Ensure adapter list is synchronized if it was empty or out of sync before scrolling.
+            if (coverPagerAdapter.itemCount != queue.queue.size) {
+                coverPagerAdapter.update(queue.queue, null) {
+                    applyScroll(command.scroll ?: queue.index, allowSmooth = false)
+                }
             } else {
-                binding.playbackPager.setCurrentItem(command.scroll, false)
+                applyScroll(command.scroll, allowSmooth = true)
             }
         }
     }

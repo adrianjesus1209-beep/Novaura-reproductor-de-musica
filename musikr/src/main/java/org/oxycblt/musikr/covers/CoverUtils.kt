@@ -19,15 +19,52 @@
 package org.oxycblt.musikr.covers
 
 import java.security.MessageDigest
+import java.util.Locale
 
 object CoverUtils {
+    private val SHARED_GENERIC_FOLDERS =
+        setOf(
+            "novaura",
+            "download",
+            "downloads",
+            "descargas",
+            "music",
+            "musica",
+            "música",
+            "audio",
+            "audios",
+            "whatsapp audio",
+            "whatsapp voice notes",
+            "telegram",
+            "telegram audio",
+            "recordings",
+            "grabaciones",
+            "podcasts",
+            "audiobooks",
+            "notifications",
+            "ringtones",
+            "alarms",
+            "media",
+            "0",
+            "emulated",
+            "storage",
+        )
+
+    fun isSharedGenericFolder(folderName: String?): Boolean {
+        val normalized = folderName?.trim()?.lowercase(Locale.ROOT) ?: return true
+        if (normalized.isEmpty()) return true
+        return normalized in SHARED_GENERIC_FOLDERS
+    }
+
+    fun sharedGenericFolderNames(): Set<String> = SHARED_GENERIC_FOLDERS
+
     fun toMd5(input: String): String {
         val md = MessageDigest.getInstance("MD5")
-        val digest = md.digest(input.trim().lowercase().toByteArray(Charsets.UTF_8))
+        val digest = md.digest(input.trim().lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
         return digest.joinToString("") { "%02x".format(it) }
     }
 
     fun toSafeFsName(input: String): String {
-        return input.replace(Regex("[\\\\/:*?\"<>|\\s]"), "_").trim('_').lowercase()
+        return input.replace(Regex("[\\\\/:*?\"<>|\\s]"), "_").trim('_').lowercase(Locale.ROOT)
     }
 }

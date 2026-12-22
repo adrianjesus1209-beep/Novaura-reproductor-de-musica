@@ -180,7 +180,8 @@ private constructor(
                         oldItem.artists.areNamesTheSame(newItem.artists) &&
                         oldItem.album.name.areTheSame(newItem.album.name) &&
                         oldItem.modifiedMs == newItem.modifiedMs &&
-                        oldItem.size == newItem.size
+                        oldItem.size == newItem.size &&
+                        oldItem.cover?.id == newItem.cover?.id
             }
 
         private val COLOR_FAVORITE_RED = Color.parseColor("#FF3B30")

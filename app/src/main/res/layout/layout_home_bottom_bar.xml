@@ -24,10 +24,14 @@
         android:orientation="vertical">
 
         <FrameLayout
-            android:id="@+id/nav_indicator_home"
             android:layout_width="48dp"
             android:layout_height="28dp"
             android:layout_gravity="center">
+
+            <View
+                android:id="@+id/nav_indicator_home"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
 
             <ImageView
                 android:id="@+id/nav_icon_home"
@@ -68,10 +72,14 @@
         android:orientation="vertical">
 
         <FrameLayout
-            android:id="@+id/nav_indicator_songs"
             android:layout_width="48dp"
             android:layout_height="28dp"
             android:layout_gravity="center">
+
+            <View
+                android:id="@+id/nav_indicator_songs"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
 
             <ImageView
                 android:id="@+id/nav_icon_songs"
@@ -112,10 +120,14 @@
         android:orientation="vertical">
 
         <FrameLayout
-            android:id="@+id/nav_indicator_albums"
             android:layout_width="48dp"
             android:layout_height="28dp"
             android:layout_gravity="center">
+
+            <View
+                android:id="@+id/nav_indicator_albums"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
 
             <ImageView
                 android:id="@+id/nav_icon_albums"
@@ -156,10 +168,14 @@
         android:orientation="vertical">
 
         <FrameLayout
-            android:id="@+id/nav_indicator_artists"
             android:layout_width="48dp"
             android:layout_height="28dp"
             android:layout_gravity="center">
+
+            <View
+                android:id="@+id/nav_indicator_artists"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
 
             <ImageView
                 android:id="@+id/nav_icon_artists"
@@ -200,10 +216,14 @@
         android:orientation="vertical">
 
         <FrameLayout
-            android:id="@+id/nav_indicator_playlists"
             android:layout_width="48dp"
             android:layout_height="28dp"
             android:layout_gravity="center">
+
+            <View
+                android:id="@+id/nav_indicator_playlists"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
 
             <ImageView
                 android:id="@+id/nav_icon_playlists"

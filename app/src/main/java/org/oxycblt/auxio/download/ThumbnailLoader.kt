@@ -56,6 +56,11 @@ object ThumbnailLoader {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    fun trimMemory() {
+        memoryCache.evictAll()
+        blurCache.evictAll()
+    }
+
     fun load(imageView: ImageView, url: String?) {
         load(imageView, null, url)
     }

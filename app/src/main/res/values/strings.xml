@@ -698,6 +698,7 @@
     <string name="chip_queue_recent">Recently played</string>
     <string name="chip_queue_popular">Popular</string>
     <string name="chip_queue_discover">Discover</string>
+    <string name="msg_playback_error">Could not play this track</string>
 </resources>
 
 

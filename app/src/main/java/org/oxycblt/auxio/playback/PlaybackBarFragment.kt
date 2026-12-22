@@ -26,9 +26,7 @@ import org.oxycblt.auxio.databinding.FragmentPlaybackBarBinding
 import org.oxycblt.auxio.detail.DetailViewModel
 import org.oxycblt.auxio.music.resolve
 import org.oxycblt.auxio.music.resolveNames
-import org.oxycblt.auxio.ui.PressPreset
 import org.oxycblt.auxio.ui.ViewBindingFragment
-import org.oxycblt.auxio.ui.applyPressFeedback
 import org.oxycblt.auxio.util.collectImmediately
 import org.oxycblt.musikr.Song
 
@@ -53,7 +51,6 @@ class PlaybackBarFragment : ViewBindingFragment<FragmentPlaybackBarBinding>() {
 
         // --- UI SETUP ---
         binding.root.apply {
-            applyPressFeedback(PressPreset.ROW)
             setOnClickListener { playbackModel.openPlayback() }
             setOnLongClickListener {
                 playbackModel.song.value?.let(detailModel::showAlbum)
@@ -69,7 +66,6 @@ class PlaybackBarFragment : ViewBindingFragment<FragmentPlaybackBarBinding>() {
         binding.playbackPrev.setOnClickListener { playbackModel.prev() }
         binding.playbackPlayPause.setOnClickListener { playbackModel.togglePlaying() }
         binding.playbackNext.setOnClickListener { playbackModel.next() }
-        binding.playbackClose.setOnClickListener { playbackModel.closePlayback() }
 
         // -- VIEWMODEL SETUP ---
         collectImmediately(playbackModel.song, ::updateSong)

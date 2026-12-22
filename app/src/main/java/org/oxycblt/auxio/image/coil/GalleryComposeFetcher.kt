@@ -206,7 +206,7 @@ private constructor(context: Context, private val data: GalleryCoverCollection, 
     class Keyer @Inject constructor() : CoilKeyer<GalleryCoverCollection> {
         override fun key(data: GalleryCoverCollection, options: Options): String {
             val config = "${data.cornerRadiusRatio}.${data.seed}.${data.backgroundColor}"
-            return "g:${data.covers.hashCode()}.${options.size.width}.${options.size.height}.$config"
+            return buildCacheKey("g", data.covers, options, config)
         }
     }
 }

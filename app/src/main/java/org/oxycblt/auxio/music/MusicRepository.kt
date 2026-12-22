@@ -586,10 +586,13 @@ constructor(
                 Naming.simple()
             }
         L.d("Names: $nameFactory")
+        val purgedSharedCovers =
+            withContext(Dispatchers.IO) { downloadRepository.get().purgeSharedFolderCovers() }
+        val effectiveWithCache = withCache && !purgedSharedCovers
         val currentRevision = musicSettings.revision
-        val newRevision = currentRevision?.takeIf { withCache } ?: UUID.randomUUID()
-        L.d("Revisions: cur=$currentRevision, new=$newRevision")
-        val cache = if (withCache) cache else WriteOnlyMutableCache(cache)
+        val newRevision = currentRevision?.takeIf { effectiveWithCache } ?: UUID.randomUUID()
+        L.d("Revisions: cur=$currentRevision, new=$newRevision (purged=$purgedSharedCovers)")
+        val cache = if (effectiveWithCache) cache else WriteOnlyMutableCache(cache)
         L.d("Cache: $cache")
         val covers = settingCovers.mutate(context, newRevision)
         L.d("Covers: $covers")

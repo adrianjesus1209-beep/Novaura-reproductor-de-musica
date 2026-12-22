@@ -148,7 +148,7 @@ private constructor(context: Context, private val data: SmatteringCoverCompositi
     class Keyer @Inject constructor() : CoilKeyer<SmatteringCoverComposition> {
         override fun key(data: SmatteringCoverComposition, options: Options): String {
             val config = "${data.cornerRadiusRatio}.${data.seed}.${data.backgroundColor}"
-            return "m:${data.covers.hashCode()}.${options.size.width}.${options.size.height}.$config"
+            return buildCacheKey("m", data.covers, options, config)
         }
     }
 }

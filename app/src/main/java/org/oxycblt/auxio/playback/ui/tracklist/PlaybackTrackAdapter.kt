@@ -78,25 +78,61 @@ class PlaybackTrackAdapter(
             }
         }
 
+    @SuppressLint("NotifyDataSetChanged")
     fun submitList(songs: List<Song>?) {
         val newTracks = songs?.toMutableList() ?: mutableListOf()
-        if (currentTracks == newTracks) return
+        if (areTrackListsIdentical(currentTracks, newTracks)) return
+        if (
+            currentTracks.isEmpty() ||
+                newTracks.isEmpty() ||
+                currentTracks.size + newTracks.size > MAX_SYNC_DIFF_ITEMS
+        ) {
+            currentTracks = newTracks
+            notifyDataSetChanged()
+            return
+        }
+        val oldTracks = currentTracks
         val diffResult =
             DiffUtil.calculateDiff(
                 object : DiffUtil.Callback() {
-                    override fun getOldListSize() = currentTracks.size
+                    override fun getOldListSize() = oldTracks.size
 
                     override fun getNewListSize() = newTracks.size
 
                     override fun areItemsTheSame(oldItemPosition: Int, newItemPosition: Int) =
-                        currentTracks[oldItemPosition] == newTracks[newItemPosition]
+                        oldTracks[oldItemPosition].uid == newTracks[newItemPosition].uid
 
-                    override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int) =
-                        currentTracks[oldItemPosition] == newTracks[newItemPosition]
+                    override fun areContentsTheSame(
+                        oldItemPosition: Int,
+                        newItemPosition: Int,
+                    ): Boolean {
+                        val oldSong = oldTracks[oldItemPosition]
+                        val newSong = newTracks[newItemPosition]
+                        return oldSong.uid == newSong.uid &&
+                            oldSong.name == newSong.name &&
+                            oldSong.durationMs == newSong.durationMs &&
+                            oldSong.cover?.id == newSong.cover?.id
+                    }
                 }
             )
         currentTracks = newTracks
         diffResult.dispatchUpdatesTo(this)
+    }
+
+    private fun areTrackListsIdentical(oldList: List<Song>, newList: List<Song>): Boolean {
+        if (oldList.size != newList.size) return false
+        for (i in oldList.indices) {
+            val a = oldList[i]
+            val b = newList[i]
+            if (a.uid != b.uid || a.cover?.id != b.cover?.id || a.name != b.name) {
+                return false
+            }
+        }
+        return true
+    }
+
+    private companion object {
+        const val MAX_SYNC_DIFF_ITEMS = 400
     }
 
     fun moveItem(from: Int, to: Int) {

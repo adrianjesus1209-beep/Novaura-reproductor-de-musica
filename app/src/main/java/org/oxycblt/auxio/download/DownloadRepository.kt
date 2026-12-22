@@ -433,15 +433,15 @@ class DownloadRepository @Inject constructor(@ApplicationContext private val con
                     val pathsToScan = mutableListOf(destFile.absolutePath)
                     val mimesToScan = mutableListOf(mimeType)
                     if (thumbSaved) {
-                        val folderCover =
+                        val fileCover =
                             File(
                                 File(context.filesDir, "download_covers"),
-                                "folder_${CoverUtils.toMd5(folderName)}.jpg",
+                                "file_${CoverUtils.toMd5(displayName.substringBeforeLast('.'))}.jpg",
                             )
                         val legacyCover = File(musicDir, "cover.jpg")
-                        if (folderCover.exists()) {
+                        if (fileCover.exists() && !CoverUtils.isSharedGenericFolder(folderName)) {
                             runCatching {
-                                folderCover.copyTo(legacyCover, overwrite = true)
+                                fileCover.copyTo(legacyCover, overwrite = true)
                                 pathsToScan.add(legacyCover.absolutePath)
                                 mimesToScan.add("image/jpeg")
                             }
@@ -684,11 +684,12 @@ class DownloadRepository @Inject constructor(@ApplicationContext private val con
 
             val downloadCoversDir = File(context.filesDir, "download_covers").apply { mkdirs() }
             val displayNameWithoutExt = displayName.substringBeforeLast('.')
-            val keys =
-                listOf(
-                    "folder_${CoverUtils.toMd5(folderName)}.jpg",
-                    "file_${CoverUtils.toMd5(displayNameWithoutExt)}.jpg",
-                )
+            val keys = buildList {
+                add("file_${CoverUtils.toMd5(displayNameWithoutExt)}.jpg")
+                if (!CoverUtils.isSharedGenericFolder(folderName)) {
+                    add("folder_${CoverUtils.toMd5(folderName)}.jpg")
+                }
+            }
 
             var wroteAny = false
             for (key in keys) {
@@ -714,6 +715,34 @@ class DownloadRepository @Inject constructor(@ApplicationContext private val con
         }
     }
 
+    /**
+     * Deletes any legacy folder-keyed cover files inside `download_covers/` whose folder name
+     * belongs to a shared generic directory (e.g. `Novaura`, `Download`, `Music`). Those files
+     * previously caused unrelated tracks in shared folders to overwrite each other's album art.
+     */
+    fun purgeSharedFolderCovers(): Boolean {
+        val downloadCoversDir = File(context.filesDir, "download_covers")
+        if (!downloadCoversDir.exists() || !downloadCoversDir.isDirectory) {
+            return false
+        }
+        var deletedAny = false
+        for (genericFolder in CoverUtils.sharedGenericFolderNames()) {
+            val targets =
+                listOf(
+                    "folder_${CoverUtils.toMd5(genericFolder)}.jpg",
+                    "folder_${CoverUtils.toSafeFsName(genericFolder)}.jpg",
+                    "${CoverUtils.toSafeFsName(genericFolder)}.jpg",
+                )
+            for (name in targets) {
+                val file = File(downloadCoversDir, name)
+                if (file.exists() && runCatching { file.delete() }.getOrDefault(false)) {
+                    deletedAny = true
+                }
+            }
+        }
+        return deletedAny
+    }
+
     suspend fun backfillCoverForSong(
         songTitle: String,
         songArtist: String,
@@ -723,14 +752,9 @@ class DownloadRepository @Inject constructor(@ApplicationContext private val con
         withContext(Dispatchers.IO) {
             try {
                 val downloadCoversDir = File(context.filesDir, "download_covers")
-                val folderKey = "folder_${CoverUtils.toMd5(folderName)}.jpg"
                 val fileKey = "file_${CoverUtils.toMd5(displayName.substringBeforeLast('.'))}.jpg"
-                val existingFolderCover = File(downloadCoversDir, folderKey)
                 val existingFileCover = File(downloadCoversDir, fileKey)
-                if (
-                    (existingFolderCover.exists() && existingFolderCover.length() > 0L) ||
-                        (existingFileCover.exists() && existingFileCover.length() > 0L)
-                ) {
+                if (existingFileCover.exists() && existingFileCover.length() > 0L) {
                     return@withContext true
                 }
                 val defaultArtist = defaultArtistName()

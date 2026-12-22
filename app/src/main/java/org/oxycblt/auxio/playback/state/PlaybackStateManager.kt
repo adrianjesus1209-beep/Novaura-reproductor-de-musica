@@ -315,6 +315,8 @@ interface PlaybackStateManager {
         fun onRepeatModeChanged(repeatMode: RepeatMode) {}
 
         fun onSessionEnded() {}
+
+        fun onPlaybackError(message: String) {}
     }
 
     /**
@@ -360,6 +362,7 @@ class PlaybackStateManagerImpl @Inject constructor() : PlaybackStateManager {
             rawQueue = RawQueue.nil(),
         )
     @Volatile private var stateHolder: PlaybackStateHolder? = null
+    @Volatile private var pendingCommand: PlaybackCommand? = null
     @Volatile private var pendingDeferredPlayback: DeferredPlayback? = null
     @Volatile private var isInitialized = false
 
@@ -421,7 +424,15 @@ class PlaybackStateManagerImpl @Inject constructor() : PlaybackStateManager {
         }
 
         this.stateHolder = stateHolder
-        if (isInitialized && currentSong != null) {
+        val queuedCommand = pendingCommand
+        if (queuedCommand != null) {
+            pendingCommand = null
+            if (pendingDeferredPlayback is DeferredPlayback.RestoreState) {
+                pendingDeferredPlayback = null
+            }
+            isInitialized = true
+            stateHolder.newPlayback(queuedCommand)
+        } else if (isInitialized && currentSong != null) {
             stateHolder.applySavedState(
                 stateMirror.parent,
                 stateMirror.rawQueue,
@@ -451,8 +462,17 @@ class PlaybackStateManagerImpl @Inject constructor() : PlaybackStateManager {
 
     @Synchronized
     override fun play(command: PlaybackCommand) {
-        val stateHolder = stateHolder ?: return
+        val stateHolder = stateHolder
+        if (stateHolder == null) {
+            L.d("Internal player not registered yet, queuing command $command")
+            pendingCommand = command
+            if (pendingDeferredPlayback is DeferredPlayback.RestoreState) {
+                pendingDeferredPlayback = null
+            }
+            return
+        }
         L.d("Playing $command")
+        pendingCommand = null
         // Played something, so we are initialized now
         isInitialized = true
         stateHolder.newPlayback(command)
@@ -710,6 +730,9 @@ class PlaybackStateManagerImpl @Inject constructor() : PlaybackStateManager {
             }
             is StateAck.SessionEnded -> {
                 listeners.forEach { it.onSessionEnded() }
+            }
+            is StateAck.PlaybackError -> {
+                listeners.forEach { it.onPlaybackError(ack.message) }
             }
         }
     }

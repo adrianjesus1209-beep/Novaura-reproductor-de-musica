@@ -95,7 +95,9 @@ class SongViewHolder private constructor(private val binding: ItemSongBinding) :
         val DIFF_CALLBACK =
             object : SimpleDiffCallback<Song>() {
                 override fun areContentsTheSame(oldItem: Song, newItem: Song) =
-                    oldItem.name == newItem.name && oldItem.artists.areNamesTheSame(newItem.artists)
+                    oldItem.name == newItem.name &&
+                        oldItem.artists.areNamesTheSame(newItem.artists) &&
+                        oldItem.cover?.id == newItem.cover?.id
             }
     }
 }
@@ -148,7 +150,8 @@ class AlbumViewHolder private constructor(private val binding: ItemParentBinding
                 override fun areContentsTheSame(oldItem: Album, newItem: Album) =
                     oldItem.name.areTheSame(newItem.name) &&
                         oldItem.artists.areNamesTheSame(newItem.artists) &&
-                        oldItem.releaseType.areTheSame(newItem.releaseType)
+                        oldItem.releaseType.areTheSame(newItem.releaseType) &&
+                        areCoverCollectionsTheSame(oldItem.covers, newItem.covers)
             }
     }
 }
@@ -214,7 +217,8 @@ class ArtistViewHolder private constructor(private val binding: ItemParentBindin
                 override fun areContentsTheSame(oldItem: Artist, newItem: Artist) =
                     oldItem.name.areTheSame(newItem.name) &&
                         oldItem.explicitAlbums.size == newItem.explicitAlbums.size &&
-                        oldItem.songs.size == newItem.songs.size
+                        oldItem.songs.size == newItem.songs.size &&
+                        areCoverCollectionsTheSame(oldItem.covers, newItem.covers)
             }
     }
 }
@@ -272,7 +276,8 @@ class GenreViewHolder private constructor(private val binding: ItemParentBinding
                 override fun areContentsTheSame(oldItem: Genre, newItem: Genre) =
                     oldItem.name.areTheSame(newItem.name) &&
                         oldItem.artists.size == newItem.artists.size &&
-                        oldItem.songs.size == newItem.songs.size
+                        oldItem.songs.size == newItem.songs.size &&
+                        areCoverCollectionsTheSame(oldItem.covers, newItem.covers)
             }
     }
 }
@@ -328,9 +333,24 @@ class PlaylistViewHolder private constructor(private val binding: ItemParentBind
         val DIFF_CALLBACK =
             object : SimpleDiffCallback<Playlist>() {
                 override fun areContentsTheSame(oldItem: Playlist, newItem: Playlist) =
-                    oldItem.name == newItem.name && oldItem.songs.size == newItem.songs.size
+                    oldItem.name == newItem.name &&
+                        oldItem.songs.size == newItem.songs.size &&
+                        areCoverCollectionsTheSame(oldItem.covers, newItem.covers)
             }
     }
+}
+
+internal fun areCoverCollectionsTheSame(
+    oldCovers: org.oxycblt.musikr.covers.CoverCollection,
+    newCovers: org.oxycblt.musikr.covers.CoverCollection,
+): Boolean {
+    val oldList = oldCovers.covers
+    val newList = newCovers.covers
+    if (oldList.size != newList.size) return false
+    for (i in oldList.indices) {
+        if (oldList[i].id != newList[i].id) return false
+    }
+    return true
 }
 
 /**

@@ -177,4 +177,46 @@ class PlaybackStateManagerTest {
         assertEquals(s0.uid, savedState.songUid)
         assertEquals(RepeatMode.TRACK, savedState.repeatMode)
     }
+
+    @Test
+    fun play_queuesCommandWhenStateHolderUnavailableAndOverridesRestoreState() {
+        val s0 = fakeSong("s0")
+        val holder = mockk<PlaybackStateHolder>(relaxed = true)
+        val manager = PlaybackStateManagerImpl()
+        val command =
+            object : PlaybackCommand {
+                override val song = s0
+                override val parent: MusicParent? = null
+                override val queue = listOf(s0)
+                override val shuffled = false
+            }
+
+        manager.playDeferred(DeferredPlayback.RestoreState(play = false))
+        manager.play(command)
+
+        manager.registerStateHolder(holder)
+
+        verify(exactly = 1) { holder.newPlayback(command) }
+        verify(exactly = 0) { holder.handleDeferred(any()) }
+    }
+
+    @Test
+    fun ack_playbackErrorNotifiesListeners() {
+        val holder = mockk<PlaybackStateHolder>(relaxed = true)
+        val manager = PlaybackStateManagerImpl()
+        manager.registerStateHolder(holder)
+
+        var receivedError: String? = null
+        val listener =
+            object : PlaybackStateManager.Listener {
+                override fun onPlaybackError(message: String) {
+                    receivedError = message
+                }
+            }
+        manager.addListener(listener)
+
+        manager.ack(holder, StateAck.PlaybackError("Failed to decode track"))
+
+        assertEquals("Failed to decode track", receivedError)
+    }
 }

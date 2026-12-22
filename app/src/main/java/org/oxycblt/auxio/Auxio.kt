@@ -19,6 +19,7 @@
 package org.oxycblt.auxio
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.content.Intent
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.pm.ShortcutInfoCompat
@@ -26,6 +27,7 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
+import org.oxycblt.auxio.download.ThumbnailLoader
 import org.oxycblt.auxio.home.HomeSettings
 import org.oxycblt.auxio.image.ImageSettings
 import org.oxycblt.auxio.music.MusicSettings
@@ -103,6 +105,18 @@ class Auxio : Application() {
                     .build()
             ),
         )
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            ThumbnailLoader.trimMemory()
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        ThumbnailLoader.trimMemory()
     }
 
     companion object {
