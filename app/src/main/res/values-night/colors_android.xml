@@ -17,7 +17,7 @@
     <color name="splash_background">#000000</color>
 
     <!-- Adaptive glass & wallpaper scrim colors (Dark mode) -->
-    <color name="ui_glass_nav_bg">#EB141417</color>
+    <color name="ui_glass_nav_bg">#F7141417</color>
     <color name="ui_glass_nav_stroke">#22FFFFFF</color>
     <color name="ui_glass_pill_bg">#1FFFFFFF</color>
     <color name="ui_glass_pill_stroke">#22FFFFFF</color>

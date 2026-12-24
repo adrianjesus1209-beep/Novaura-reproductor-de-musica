@@ -35,44 +35,5 @@
             android:src="@drawable/ic_favorite_border_24"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintTop_toTopOf="parent" />
-
-        <LinearLayout
-            android:id="@+id/cover_badge"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="16dp"
-            android:layout_marginEnd="16dp"
-            android:layout_marginBottom="12dp"
-            android:background="@drawable/bg_cover_badge"
-            android:gravity="center"
-            android:orientation="vertical"
-            android:paddingHorizontal="14dp"
-            android:paddingVertical="7dp"
-            app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintStart_toStartOf="parent">
-
-            <TextView
-                android:id="@+id/cover_song_name"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif-medium"
-                android:singleLine="true"
-                android:textColor="@android:color/white"
-                android:textSize="14sp"
-                tools:text="Song Title" />
-
-            <TextView
-                android:id="@+id/cover_artist_name"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:singleLine="true"
-                android:textColor="#CCFFFFFF"
-                android:textSize="12sp"
-                tools:text="Artist Name" />
-
-        </LinearLayout>
     </androidx.constraintlayout.widget.ConstraintLayout>
 </org.oxycblt.auxio.playback.ui.PlaybackMaskableFrameLayout>

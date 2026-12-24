@@ -79,6 +79,7 @@ class GenreListFragment :
             adapter = genreAdapter
             popupProvider = this@GenreListFragment
             listener = this@GenreListFragment
+            attachFabAutoHide(homeModel)
         }
 
         binding.homeNoMusicPlaceholder.apply {

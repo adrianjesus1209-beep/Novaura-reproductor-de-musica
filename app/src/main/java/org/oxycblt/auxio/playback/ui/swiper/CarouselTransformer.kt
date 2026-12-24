@@ -26,8 +26,6 @@ import kotlin.math.abs
 import org.oxycblt.auxio.R
 
 class CarouselTransformer : ViewPager2.PageTransformer {
-    private class OverlayViews(val badge: View?, val favorite: View?)
-
     override fun transformPage(page: View, position: Float) {
         val width = page.width.toFloat()
         val height = page.height.toFloat()
@@ -58,17 +56,14 @@ class CarouselTransformer : ViewPager2.PageTransformer {
         // Subtle alpha fade for background cards
         page.alpha = 0.65f + clampedProgress * 0.35f
 
-        // Cache child references on the page tag so transformPage never walks the view tree per
-        // frame.
-        val cached =
-            (page.getTag(R.id.cover_badge) as? OverlayViews)
-                ?: OverlayViews(
-                        badge = page.findViewById(R.id.cover_badge),
-                        favorite = page.findViewById(R.id.cover_favorite),
-                    )
-                    .also { page.setTag(R.id.cover_badge, it) }
-        val badgeAlpha = (1f - absPos * 2.5f).coerceIn(0f, 1f)
-        cached.badge?.alpha = badgeAlpha
-        cached.favorite?.alpha = badgeAlpha
+        // Cache favorite icon reference on the page tag so transformPage never walks the view
+        // tree per frame.
+        val favorite =
+            (page.getTag(R.id.cover_favorite) as? View)
+                ?: page.findViewById<View>(R.id.cover_favorite)?.also {
+                    page.setTag(R.id.cover_favorite, it)
+                }
+        val overlayAlpha = (1f - absPos * 2.5f).coerceIn(0f, 1f)
+        favorite?.alpha = overlayAlpha
     }
 }

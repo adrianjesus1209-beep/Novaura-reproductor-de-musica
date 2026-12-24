@@ -28,6 +28,7 @@ import org.oxycblt.auxio.music.resolve
 import org.oxycblt.auxio.music.resolveNames
 import org.oxycblt.auxio.ui.ViewBindingFragment
 import org.oxycblt.auxio.util.collectImmediately
+import org.oxycblt.musikr.Music
 import org.oxycblt.musikr.Song
 
 /**
@@ -39,6 +40,8 @@ import org.oxycblt.musikr.Song
 class PlaybackBarFragment : ViewBindingFragment<FragmentPlaybackBarBinding>() {
     private val playbackModel: PlaybackViewModel by activityViewModels()
     private val detailModel: DetailViewModel by activityViewModels()
+    private var lastBoundSongUid: Music.UID? = null
+    private var lastBoundCoverId: String? = null
 
     override fun onCreateBinding(inflater: LayoutInflater) =
         FragmentPlaybackBarBinding.inflate(inflater)
@@ -75,6 +78,8 @@ class PlaybackBarFragment : ViewBindingFragment<FragmentPlaybackBarBinding>() {
 
     override fun onDestroyBinding(binding: FragmentPlaybackBarBinding) {
         super.onDestroyBinding(binding)
+        lastBoundSongUid = null
+        lastBoundCoverId = null
         // Marquee elements leak if they are not disabled when the views are destroyed.
         binding.playbackSong.isSelected = false
         binding.playbackInfo.isSelected = false
@@ -82,13 +87,20 @@ class PlaybackBarFragment : ViewBindingFragment<FragmentPlaybackBarBinding>() {
 
     private fun updateSong(song: Song?) {
         if (song == null) {
+            lastBoundSongUid = null
+            lastBoundCoverId = null
             // Nothing to do.
             return
         }
 
         val context = requireContext()
         val binding = requireBinding()
-        binding.playbackCover.bind(song)
+        val coverId = song.cover?.id
+        if (lastBoundSongUid != song.uid || lastBoundCoverId != coverId) {
+            lastBoundSongUid = song.uid
+            lastBoundCoverId = coverId
+            binding.playbackCover.bind(song)
+        }
         binding.playbackSong.text = song.name.resolve(context)
         binding.playbackInfo.text = song.artists.resolveNames(context)
         binding.playbackProgressBar.max = song.durationMs.msToDs().toInt()

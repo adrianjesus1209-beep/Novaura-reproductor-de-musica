@@ -96,6 +96,7 @@ class PlaylistListFragment :
             adapter = playlistAdapter
             popupProvider = this@PlaylistListFragment
             listener = this@PlaylistListFragment
+            attachFabAutoHide(homeModel)
         }
 
         // Smart items navigation

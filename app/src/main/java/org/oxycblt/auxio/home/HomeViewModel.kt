@@ -149,6 +149,7 @@ constructor(
 
     fun selectNavTab(tab: Int) {
         _currentNavTab.value = tab
+        _isFabScrollHidden.value = false
         val tabType =
             when (tab) {
                 NAV_TAB_SONGS -> MusicType.SONGS
@@ -178,6 +179,10 @@ constructor(
     private val _isFastScrolling = MutableStateFlow(false)
     /** A marker for whether the user is fast-scrolling in the home view or not. */
     val isFastScrolling: StateFlow<Boolean> = _isFastScrolling
+
+    private val _isFabScrollHidden = MutableStateFlow(false)
+    /** Whether the shuffle/action FAB is temporarily tucked away while scrolling down. */
+    val isFabScrollHidden: StateFlow<Boolean> = _isFabScrollHidden
 
     val showOuter: Event<Outer>
         field = MutableEvent<Outer>()
@@ -300,6 +305,7 @@ constructor(
         val tabType = currentTabTypes.getOrNull(pagerPos) ?: return
         L.d("Updating current tab to $tabType")
         _currentTabType.value = tabType
+        _isFabScrollHidden.value = false
         if (_currentNavTab.value != NAV_TAB_HOME) {
             val navTab =
                 when (tabType) {
@@ -321,6 +327,12 @@ constructor(
     fun setFastScrolling(isFastScrolling: Boolean) {
         L.d("Updating fast scrolling state: $isFastScrolling")
         _isFastScrolling.value = isFastScrolling
+    }
+
+    fun setFabScrollHidden(hidden: Boolean) {
+        if (_isFabScrollHidden.value != hidden) {
+            _isFabScrollHidden.value = hidden
+        }
     }
 
     fun startChooseMusicLocations() {

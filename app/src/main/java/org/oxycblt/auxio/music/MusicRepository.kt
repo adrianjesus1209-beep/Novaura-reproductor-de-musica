@@ -44,6 +44,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -662,8 +663,11 @@ constructor(
         L.d("Emitting new library")
         emitLibrary(result.library)
 
-        // Asynchronously backfill missing covers for Novaura downloads if covers are enabled.
-        if (imageSettings.coverMode != CoverMode.OFF && result.library.songs.isNotEmpty()) {
+        // Asynchronously backfill missing covers for Novaura downloads only after a non-silent
+        // scan so follow-up silent refreshes never loop or disrupt active browsing/playback.
+        if (
+            !silent && imageSettings.coverMode != CoverMode.OFF && result.library.songs.isNotEmpty()
+        ) {
             backfillJob?.cancel()
             backfillJob = ioScope.launch { backfillNovauraCovers(result.library.songs) }
         }
@@ -695,6 +699,9 @@ constructor(
             }
             if (novauraSongsWithoutCover.isEmpty()) return
 
+            // Let the UI settle after initial scan before doing network/disk backfill work.
+            delay(BACKFILL_START_DELAY_MS)
+
             var backfilledAny = false
             for (song in novauraSongsWithoutCover.take(10)) {
                 val folderName = song.path.directory.name ?: continue
@@ -721,8 +728,13 @@ constructor(
             }
 
             if (backfilledAny) {
-                L.d("Backfilled covers for Novaura downloads, requesting silent index update")
-                requestIndex(withCache = false, forceStorageScan = false, silent = true)
+                delay(BACKFILL_REFRESH_DEBOUNCE_MS)
+                if (currentIndexingState == null) {
+                    L.d("Backfilled covers for Novaura downloads, requesting silent index update")
+                    requestIndex(withCache = false, forceStorageScan = false, silent = true)
+                } else {
+                    L.d("Skipping silent backfill refresh because another index is in progress")
+                }
             }
         } catch (e: CancellationException) {
             throw e
@@ -947,6 +959,8 @@ constructor(
         // We want to make sure that all reads and writes are synchronized due to the sheer
         // amount of consumers of MusicRepository.
         synchronized(this) {
+            val prevSongs = this.library?.songs?.size
+            val nextSongs = newLibrary.songs.size
             // It's possible that this reload might have changed nothing, so make sure that
             // hasn't happened before dispatching a change to all consumers.
 
@@ -958,6 +972,9 @@ constructor(
                     this.library?.albums != newLibrary.albums ||
                     this.library?.artists != newLibrary.artists ||
                     this.library?.genres != newLibrary.genres
+            if (deviceLibraryChanged && prevSongs != null && prevSongs != nextSongs) {
+                L.d("Library song count changed: $prevSongs -> $nextSongs")
+            }
             userLibraryChanged = this.library?.playlists != newLibrary.playlists
             if (!deviceLibraryChanged && !userLibraryChanged) {
                 L.d("Library has not changed, skipping update")
@@ -1032,6 +1049,9 @@ constructor(
          * bar can be perceived to move, so nothing is lost visually.
          */
         const val INDEXING_PROGRESS_INTERVAL_MS = 100L
+
+        const val BACKFILL_START_DELAY_MS = 2_500L
+        const val BACKFILL_REFRESH_DEBOUNCE_MS = 1_500L
 
         val SCANNER_AUDIO_EXTENSIONS =
             setOf(

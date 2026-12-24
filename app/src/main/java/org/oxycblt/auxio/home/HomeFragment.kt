@@ -33,6 +33,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.MenuCompat
 import androidx.core.view.isVisible
+import androidx.core.view.updatePadding
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.activityViewModels
@@ -84,9 +85,11 @@ import org.oxycblt.auxio.ui.applyPressFeedback
 import org.oxycblt.auxio.util.collect
 import org.oxycblt.auxio.util.collectImmediately
 import org.oxycblt.auxio.util.dampen
+import org.oxycblt.auxio.util.getDimenPixels
 import org.oxycblt.auxio.util.getPlural
 import org.oxycblt.auxio.util.navigateSafe
 import org.oxycblt.auxio.util.showToast
+import org.oxycblt.auxio.util.systemBarInsetsCompat
 import org.oxycblt.musikr.Artist
 import org.oxycblt.musikr.IndexingProgress
 import org.oxycblt.musikr.Music
@@ -148,6 +151,7 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
                 if (isGranted) {
                     L.d("[PERMISSIONS_DEBUG] RESULT=GRANTED")
                     if (homeModel.empty.value) {
+                        showIndexingPendingBanner()
                         musicModel.refresh()
                     }
                     L.d("[PERMISSIONS_DEBUG] REFRESH triggered from grant callback")
@@ -291,6 +295,7 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
             pendingPermissionRescan = false
             emptyScanRetriedWithPermission = true
             L.d("[PERMISSIONS_DEBUG] REFRESH triggered on resume (grant in background)")
+            showIndexingPendingBanner()
             musicModel.refresh()
         } else if (granted) {
             pendingPermissionRescan = false
@@ -425,6 +430,14 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
             }
         }
         binding.homeIndexingContainer.applyPressFeedback(PressPreset.CARD)
+        val baseDashboardBottomPadding = requireContext().getDimenPixels(R.dimen.spacing_medium)
+        binding.homeDashboard.root.setOnApplyWindowInsetsListener { view, insets ->
+            view.updatePadding(
+                bottom = baseDashboardBottomPadding + insets.systemBarInsetsCompat.bottom
+            )
+            insets
+        }
+        binding.homeDashboard.root.requestApplyInsets()
 
         updateDashboardFavorites(binding)
     }
@@ -633,6 +646,21 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
     private fun hasStoragePermission(): Boolean =
         ContextCompat.checkSelfPermission(requireContext(), storagePermission()) ==
             PackageManager.PERMISSION_GRANTED
+
+    private fun showIndexingPendingBanner() {
+        val currentBinding = binding ?: return
+        emptyLibraryCardDismissed = false
+        currentBinding.homeIndexingContainer.isVisible = true
+        currentBinding.homeIndexingContainer.setOnClickListener(null)
+        currentBinding.homeIndexingError.isVisible = false
+        currentBinding.homeIndexingProgress.apply {
+            isVisible = true
+            isIndeterminate = true
+            progress = 0
+            max = 0
+        }
+        currentBinding.homeIndexingLabel.setText(R.string.lng_scanning_music)
+    }
 
     private fun updateIndexerState(state: IndexingState?) {
         val binding = requireBinding()

@@ -36,7 +36,7 @@
     <androidx.viewpager2.widget.ViewPager2
         android:id="@+id/playback_pager"
         android:layout_width="match_parent"
-        android:layout_height="220dp"
+        android:layout_height="208dp"
         android:clipToPadding="false"
         android:clipChildren="false"
         android:paddingStart="65dp"
@@ -52,8 +52,12 @@
         android:id="@+id/playback_info_container"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
+        android:layout_marginStart="24dp"
+        android:layout_marginTop="10dp"
+        android:layout_marginEnd="24dp"
+        android:gravity="center_horizontal"
         android:orientation="vertical"
-        android:visibility="gone"
+        android:visibility="visible"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@+id/playback_pager">
@@ -63,11 +67,15 @@
             style="@style/Widget.Auxio.TextView.Primary"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="start"
-            android:textAlignment="viewStart"
-            android:textSize="22sp"
-            android:textColor="@android:color/white"
+            android:ellipsize="marquee"
             android:fallbackLineSpacing="false"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:marqueeRepeatLimit="marquee_forever"
+            android:singleLine="true"
+            android:textAlignment="center"
+            android:textColor="@android:color/white"
+            android:textSize="18sp"
             tools:text="Song Name" />
 
         <TextView
@@ -75,11 +83,15 @@
             style="@style/Widget.Auxio.TextView.Secondary.Marquee"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="start"
-            android:textAlignment="viewStart"
-            android:textSize="15sp"
-            android:textColor="#B3FFFFFF"
+            android:layout_marginTop="2dp"
+            android:ellipsize="marquee"
             android:fallbackLineSpacing="false"
+            android:gravity="center"
+            android:marqueeRepeatLimit="marquee_forever"
+            android:singleLine="true"
+            android:textAlignment="center"
+            android:textColor="#CCFFFFFF"
+            android:textSize="14sp"
             tools:text="Artist Name" />
 
         <TextView
@@ -87,8 +99,8 @@
             style="@style/Widget.Auxio.TextView.Secondary.Marquee"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="start"
-            android:textAlignment="viewStart"
+            android:gravity="center"
+            android:textAlignment="center"
             android:visibility="gone"
             android:fallbackLineSpacing="false"
             tools:text="Album Name" />
@@ -99,13 +111,13 @@
         android:id="@+id/playback_actions_container"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="8dp"
         android:layout_marginBottom="2dp"
         android:gravity="center"
         android:orientation="horizontal"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@+id/playback_pager">
+        app:layout_constraintTop_toBottomOf="@+id/playback_info_container">
 
         <LinearLayout
             android:id="@+id/btn_playback_save"

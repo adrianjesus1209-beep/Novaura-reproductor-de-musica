@@ -57,4 +57,7 @@
     <dimen name="bottom_nav_bar_height">62dp</dimen>
     <dimen name="bottom_nav_bar_margin_bottom">10dp</dimen>
     <dimen name="bottom_nav_bar_total_height">72dp</dimen>
+    <dimen name="mini_player_gap">8dp</dimen>
+    <dimen name="mini_player_margin_horizontal">16dp</dimen>
+    <dimen name="mini_player_corner_radius">20dp</dimen>
 </resources>

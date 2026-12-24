@@ -118,6 +118,8 @@ constructor(context: Context, attrs: AttributeSet? = null, @AttrRes defStyleAttr
     private var pendingLayoutListener: View.OnLayoutChangeListener? = null
     private var bindGeneration = 0L
     private var lastCoverKey: String? = null
+    private var lastLoadedSize: Size? = null
+    private var lastLoadedErrorRes: Int = 0
     private val indicatorMatrix = Matrix()
     private val indicatorMatrixSrc = RectF()
     private val indicatorMatrixDst = RectF()
@@ -561,10 +563,24 @@ constructor(context: Context, attrs: AttributeSet? = null, @AttrRes defStyleAttr
         shapeAppearanceModel: ShapeAppearanceModel,
     ) {
         cancelPendingLayout()
-        val generation = ++bindGeneration
         val coverChanged = lastCoverKey != coverKey
+        val currentSize = resolveSize()
+        if (
+            !coverChanged &&
+                currentSize != null &&
+                lastLoadedSize == currentSize &&
+                lastLoadedErrorRes == errorRes &&
+                image.drawable != null
+        ) {
+            updateShapeAppearance(shapeAppearanceModel)
+            contentDescription = desc
+            return
+        }
+        val generation = ++bindGeneration
         if (coverChanged) {
             lastCoverKey = coverKey
+            lastLoadedSize = null
+            lastLoadedErrorRes = 0
             // Immediately cancel any previous request and clear the recycled artwork so a
             // different album cover never lingers or crossfades into the new track.
             CoilUtils.dispose(image)
@@ -616,6 +632,21 @@ constructor(context: Context, attrs: AttributeSet? = null, @AttrRes defStyleAttr
                 }
             pendingLayoutListener = listener
             addOnLayoutChangeListener(listener)
+            // Fallback in case the view transitioned from invisible to visible without a new
+            // layout pass (onLayoutChange would not fire in that case).
+            if (isAttachedToWindow) {
+                post {
+                    if (
+                        generation == bindGeneration &&
+                            lastCoverKey == coverKey &&
+                            pendingLayoutListener === listener
+                    ) {
+                        val postedSize = resolveSize() ?: return@post
+                        cancelPendingLayout()
+                        bindSized(img, desc, errorRes, postedSize, shapeAppearanceModel)
+                    }
+                }
+            }
         }
     }
 
@@ -641,6 +672,8 @@ constructor(context: Context, attrs: AttributeSet? = null, @AttrRes defStyleAttr
         request.transformations(SquareCropTransformation.INSTANCE, cornersTransformation)
 
         // Dispose of any previous image request and load a new image.
+        lastLoadedSize = size
+        lastLoadedErrorRes = errorRes
         CoilUtils.dispose(image)
         imageLoader.enqueue(request.build())
         contentDescription = desc

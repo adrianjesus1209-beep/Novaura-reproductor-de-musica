@@ -236,7 +236,7 @@
             android:layout_height="match_parent"
             android:clipToPadding="false"
             android:paddingTop="2dp"
-            android:paddingBottom="120dp"
+            android:paddingBottom="@dimen/recycler_fab_space_normal"
             tools:listitem="@layout/item_parent" />
 
         <org.oxycblt.auxio.ui.EdgeFrameLayout

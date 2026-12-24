@@ -24,7 +24,7 @@
     <color name="player_accent_gold">#FFFFFF</color>
 
     <!-- Adaptive glass & wallpaper scrim colors (Light mode) -->
-    <color name="ui_glass_nav_bg">#F0FAFAFD</color>
+    <color name="ui_glass_nav_bg">#F7FAFAFD</color>
     <color name="ui_glass_nav_stroke">#1A000000</color>
     <color name="ui_glass_pill_bg">#12000000</color>
     <color name="ui_glass_pill_stroke">#1A000000</color>

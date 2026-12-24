@@ -4,7 +4,8 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@drawable/ui_card_borderless_ripple"
+    android:background="@drawable/ui_mini_player_bg"
+    android:elevation="8dp"
     tools:parentTag="androidx.constraintlayout.widget.ConstraintLayout">
 
     <org.oxycblt.auxio.image.CoverView
@@ -116,8 +117,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="center_vertical"
-            android:layout_marginStart="@dimen/spacing_small"
-            android:layout_marginEnd="@dimen/spacing_small"
+            android:layout_marginStart="14dp"
+            android:layout_marginEnd="14dp"
+            android:layout_marginBottom="4dp"
             app:trackCornerRadius="2dp"
             app:trackThickness="3dp"
             tools:progress="70" />

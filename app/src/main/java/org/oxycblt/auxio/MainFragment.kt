@@ -134,6 +134,7 @@ class MainFragment :
     private var lastCornerSize = -1f
     private var lastTranslationZ = Float.NaN
     private var lastScrimAlpha = -1f
+    private var lastSheetBgAlpha = -1
     private var lastPlaybackDraggable: Boolean? = null
     private var lastRenderedNavTab: Int? = null
     private var navBarVisibilityAlpha = 1f
@@ -171,10 +172,17 @@ class MainFragment :
                 override fun onStateChanged(bottomSheet: View, newState: Int) {
                     sheetBackCallback?.invalidateEnabled()
                     if (newState == BackportBottomSheetBehavior.STATE_COLLAPSED) {
+                        binding.exploreNavHost.isInvisible = false
+                        binding.playbackSheet.background?.mutate()?.alpha = 0
+                        lastSheetBgAlpha = 0
                         if (playbackModel.song.value != null) {
                             binding.playbackBarFragment.alpha = 1f
                             binding.playbackBarFragment.isInvisible = false
                         }
+                    } else if (newState == BackportBottomSheetBehavior.STATE_HIDDEN) {
+                        binding.exploreNavHost.isInvisible = false
+                        binding.playbackSheet.background?.mutate()?.alpha = 0
+                        lastSheetBgAlpha = 0
                     }
                     binding.playbackSheet.invalidate()
                 }
@@ -297,7 +305,12 @@ class MainFragment :
         collectImmediately(detailModel.editedPlaylist, detailBackCallback::invalidateEnabled)
         collectImmediately(homeModel.showOuter.flow, ::handleShowOuter)
         collectImmediately(homeModel.currentTabType, ::updateCurrentTab)
-        collectImmediately(homeModel.songList, homeModel.isFastScrolling, ::updateFab)
+        collectImmediately(
+            homeModel.songList,
+            homeModel.isFastScrolling,
+            homeModel.isFabScrollHidden,
+            ::updateFab,
+        )
         collectImmediately(musicModel.indexingState, ::updateIndexerState)
         collectImmediately(listModel.selected, selectionBackCallback::invalidateEnabled)
         collectImmediately(playbackModel.song, ::updateSong)
@@ -409,6 +422,7 @@ class MainFragment :
         lastCornerSize = -1f
         lastTranslationZ = Float.NaN
         lastScrimAlpha = -1f
+        lastSheetBgAlpha = -1
         lastPlaybackDraggable = null
         lastRenderedNavTab = null
         navBarVisibilityAlpha = 1f
@@ -480,7 +494,14 @@ class MainFragment :
             lastCornerSize = targetCornerSize
             playbackSheetBehavior.sheetBackgroundDrawable.setCornerSize(targetCornerSize)
         }
-        val hideExplore = playbackLastStretchRatio == 1f
+        val targetSheetBgAlpha = ((playbackRatio / 0.15f).coerceIn(0f, 1f) * 255f).toInt()
+        if (lastSheetBgAlpha != targetSheetBgAlpha) {
+            lastSheetBgAlpha = targetSheetBgAlpha
+            binding.playbackSheet.background?.mutate()?.alpha = targetSheetBgAlpha
+        }
+        val hideExplore =
+            playbackLastStretchRatio >= 0.999f &&
+                playbackSheetBehavior.state == BackportBottomSheetBehavior.STATE_EXPANDED
         if (binding.exploreNavHost.isInvisible != hideExplore) {
             binding.exploreNavHost.isInvisible = hideExplore
         }
@@ -821,9 +842,15 @@ class MainFragment :
         }
     }
 
-    private fun updateFab(songs: List<Song>, isFastScrolling: Boolean) {
+    private fun updateFab(songs: List<Song>, isFastScrolling: Boolean, isFabScrollHidden: Boolean) {
         val binding = requireBinding()
-        updateFabVisibility(binding, songs, isFastScrolling, homeModel.currentTabType.value)
+        updateFabVisibility(
+            binding,
+            songs,
+            isFastScrolling,
+            homeModel.currentTabType.value,
+            isFabScrollHidden,
+        )
     }
 
     private fun updateFabVisibility(
@@ -831,12 +858,15 @@ class MainFragment :
         songs: List<Song>,
         isFastScrolling: Boolean,
         tabType: MusicType,
+        isFabScrollHidden: Boolean = homeModel.isFabScrollHidden.value,
     ) {
         // If there are no songs, it's likely that the library has not been loaded, so
         // displaying the shuffle FAB makes no sense. We also don't want the fast scroll
         // popup to overlap with the FAB, so we hide the FAB when fast scrolling too.
-        if (shouldHideAllFabs(binding, songs, isFastScrolling)) {
-            L.d("Hiding fab: [empty: ${songs.isEmpty()} scrolling: $isFastScrolling]")
+        if (shouldHideAllFabs(binding, songs, isFastScrolling, isFabScrollHidden)) {
+            L.d(
+                "Hiding fab: [empty: ${songs.isEmpty()} scrolling: $isFastScrolling scrollHidden: $isFabScrollHidden]"
+            )
             forceHideAllFabs()
         } else {
             if (tabType != MusicType.PLAYLISTS) {
@@ -908,11 +938,13 @@ class MainFragment :
         binding: FragmentMainBinding,
         songs: List<Song>,
         isFastScrolling: Boolean,
+        isFabScrollHidden: Boolean = homeModel.isFabScrollHidden.value,
     ) =
         binding.exploreNavHost.findNavController().currentDestination?.id != R.id.home_fragment ||
             sheetRising == true ||
             songs.isEmpty() ||
-            isFastScrolling
+            isFastScrolling ||
+            isFabScrollHidden
 
     private fun forceHideAllFabs() {
         val binding = requireBinding()

@@ -50,40 +50,27 @@
     </org.oxycblt.auxio.ui.CoordinatorAppBarLayout>
 
 
-    <FrameLayout
+    <LinearLayout
         android:id="@+id/home_content"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:clipToPadding="false"
+        android:orientation="vertical"
         app:layout_behavior="com.google.android.material.appbar.AppBarLayout$ScrollingViewBehavior">
-
-        <include
-            android:id="@+id/home_dashboard"
-            layout="@layout/layout_home_dashboard"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent" />
-
-        <androidx.viewpager2.widget.ViewPager2
-            android:id="@+id/home_pager"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:visibility="gone"
-            app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
-            app:layout_behavior="com.google.android.material.appbar.AppBarLayout$ScrollingViewBehavior"
-            tools:layout="@layout/fragment_home_list" />
-
 
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/home_indexing_container"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_gravity="top|start"
+            android:layout_marginStart="@dimen/spacing_medium"
+            android:layout_marginTop="@dimen/spacing_small"
+            android:layout_marginEnd="@dimen/spacing_medium"
+            android:layout_marginBottom="@dimen/spacing_tiny"
             android:transitionGroup="true"
-            android:visibility="gone"
-            android:layout_margin="@dimen/spacing_medium">
+            android:visibility="gone">
 
             <LinearLayout
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
@@ -110,9 +97,9 @@
 
                 <TextView
                     android:id="@+id/home_indexing_label"
-                    android:layout_width="wrap_content"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:maxWidth="200dp"
+                    android:layout_weight="1"
                     android:text="@string/lng_scanning_music"
                     android:textAppearance="?attr/textAppearanceBodyMedium" />
 
@@ -120,6 +107,28 @@
 
         </com.google.android.material.card.MaterialCardView>
 
-    </FrameLayout>
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:clipToPadding="false">
+
+            <include
+                android:id="@+id/home_dashboard"
+                layout="@layout/layout_home_dashboard"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+
+            <androidx.viewpager2.widget.ViewPager2
+                android:id="@+id/home_pager"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone"
+                app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
+                tools:layout="@layout/fragment_home_list" />
+
+        </FrameLayout>
+
+    </LinearLayout>
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

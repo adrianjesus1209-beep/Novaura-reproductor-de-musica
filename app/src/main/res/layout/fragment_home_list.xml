@@ -13,7 +13,7 @@
         android:layout_height="match_parent"
         android:clipToPadding="false"
         android:paddingTop="4dp"
-        android:paddingBottom="120dp"
+        android:paddingBottom="@dimen/recycler_fab_space_normal"
         tools:listitem="@layout/item_song" />
 
 

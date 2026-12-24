@@ -80,6 +80,7 @@ class ArtistListFragment :
             adapter = artistAdapter
             popupProvider = this@ArtistListFragment
             listener = this@ArtistListFragment
+            attachFabAutoHide(homeModel)
         }
 
         binding.homeNoMusicPlaceholder.apply {

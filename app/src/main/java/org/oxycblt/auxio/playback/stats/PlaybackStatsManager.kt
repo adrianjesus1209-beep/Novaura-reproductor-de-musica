@@ -26,6 +26,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import org.oxycblt.musikr.Artist
 import org.oxycblt.musikr.Song
+import org.oxycblt.musikr.tag.Name
 
 /**
  * Manages listening history and playback statistics (e.g. tracks played, time listened, most played
@@ -111,7 +112,10 @@ class PlaybackStatsManager @Inject constructor(@ApplicationContext context: Cont
     fun getTopArtists(allArtists: List<Artist>, limit: Int = 10): List<Artist> {
         if (allArtists.isEmpty()) return emptyList()
 
-        val sorted = allArtists.sortedByDescending { artist ->
+        val knownArtists = allArtists.filter { it.name !is Name.Unknown }
+        if (knownArtists.isEmpty()) return emptyList()
+
+        val sorted = knownArtists.sortedByDescending { artist ->
             prefs.getInt(KEY_ARTIST_COUNT_PREFIX + artist.uid, 0)
         }
 

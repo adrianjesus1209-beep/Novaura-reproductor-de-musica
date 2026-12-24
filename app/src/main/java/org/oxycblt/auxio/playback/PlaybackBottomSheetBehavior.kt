@@ -109,12 +109,16 @@ class PlaybackBottomSheetBehavior<V : View>(context: Context, attributeSet: Attr
         val navBarTotalHeight =
             if (showWithNavBar) target.context.getDimenPixels(R.dimen.bottom_nav_bar_total_height)
             else 0
+        val miniPlayerGap = target.context.getDimenPixels(R.dimen.mini_player_gap)
         val bar = (target as? ViewGroup)?.getChildAt(0)
         val barHeight =
             if (bar != null && bar.measuredHeight > 0) bar.measuredHeight
             else getIdealBarHeight(target.context)
         val newPeek =
-            barHeight + lastBarsBottom.coerceAtLeast(lastGesturesBottom) + navBarTotalHeight
+            barHeight +
+                lastBarsBottom.coerceAtLeast(lastGesturesBottom) +
+                navBarTotalHeight +
+                miniPlayerGap
         if (peekHeight != newPeek) {
             setPeekHeight(newPeek, false)
         }

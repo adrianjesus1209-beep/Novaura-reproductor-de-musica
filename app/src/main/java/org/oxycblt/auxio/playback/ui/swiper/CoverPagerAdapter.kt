@@ -29,8 +29,6 @@ import org.oxycblt.auxio.list.adapter.SimpleDiffCallback
 import org.oxycblt.auxio.music.FavoritesManager
 import org.oxycblt.auxio.music.areNamesTheSame
 import org.oxycblt.auxio.music.areTheSame
-import org.oxycblt.auxio.music.resolve
-import org.oxycblt.auxio.music.resolveNames
 import org.oxycblt.auxio.playback.ui.stepper.StepperOverlay
 import org.oxycblt.auxio.util.inflater
 import org.oxycblt.musikr.Song
@@ -117,9 +115,6 @@ private constructor(
     ) {
         binding.cover.bind(song)
         binding.coverFastSeekOverlay.listener = listener
-        val context = binding.root.context
-        binding.coverSongName.text = song.name.resolve(context)
-        binding.coverArtistName.text = song.artists.resolveNames(context)
 
         val isFav = favoritesManager.isFavorite(song)
         updateFavoriteUI(isFav)
