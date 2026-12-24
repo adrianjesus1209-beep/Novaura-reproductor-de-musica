@@ -4,22 +4,21 @@
 
 <p align="center">
   <a href="https://github.com/adrianjesus1209-beep/Novaura-reproductor-de-musica/releases/latest">
-    <b>Descargar Novaura v1.5.4 (GitHub Releases)</b>
+    <b>Descargar Novaura v1.5.5 (GitHub Releases)</b>
   </a>
 </p>
 
 ---
 
-## Descargas (Versión 1.5.4)
+## Descargas (Versión 1.5.5)
 
-Las versiones compiladas se distribuyen desde [GitHub Releases](https://github.com/adrianjesus1209-beep/Novaura-reproductor-de-musica/releases/tag/v1.5.4) con paquetes optimizados por arquitectura y un APK universal:
+La versión compilada se distribuye desde [GitHub Releases](https://github.com/adrianjesus1209-beep/Novaura-reproductor-de-musica/releases/tag/v1.5.5) como un único APK universal compatible con todos los dispositivos Android:
 
 | Variante | Recomendado para | Enlace de Descarga |
 |---|---|---|
-| **Novaura v1.5.4 (`arm64-v8a`)** | La mayoría de teléfonos Android modernos (APK más ligero) | [Descargar `arm64-v8a`](https://github.com/adrianjesus1209-beep/Novaura-reproductor-de-musica/releases/download/v1.5.4/Novaura-v1.5.4-arm64-v8a.apk) |
-| **Novaura v1.5.4 (`universal`)** | Compatibilidad con cualquier dispositivo Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`) | [Descargar `universal`](https://github.com/adrianjesus1209-beep/Novaura-reproductor-de-musica/releases/download/v1.5.4/Novaura-v1.5.4-universal.apk) |
+| **Novaura v1.5.5 (`universal`)** | Cualquier dispositivo Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`) | [Descargar `universal`](https://github.com/adrianjesus1209-beep/Novaura-reproductor-de-musica/releases/download/v1.5.5/Novaura-v1.5.5-universal.apk) |
 
-> Si no estás seguro de cuál instalar, prueba primero la versión **`arm64-v8a`**; si tu dispositivo no es compatible, utiliza la versión **`universal`**. También puedes consultar todas las descargas disponibles en la [página de Releases](https://github.com/adrianjesus1209-beep/Novaura-reproductor-de-musica/releases).
+> Puedes consultar todas las descargas disponibles en la [página de Releases](https://github.com/adrianjesus1209-beep/Novaura-reproductor-de-musica/releases).
 
 ---
 
