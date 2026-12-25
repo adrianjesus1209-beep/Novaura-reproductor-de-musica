@@ -53,13 +53,14 @@ add_library(${CMAKE_PROJECT_NAME} SHARED
         JStringRef.cpp
         JByteArrayRef.cpp
 )
-target_link_options(${CMAKE_PROJECT_NAME}
-        # @Tolriq found that these flags can reduce the size of the linked
-        # taglib + jni shim shared library. Kudos to them.
-        # https://github.com/taglib/taglib/issues/1212#issuecomment-2326456903
-        # Additionally, enable 16kb page size. I believe taglib can support this fine,
-        # as a cursory glance indicates that it doesn't hardcode any page sizes.
-        PRIVATE "-Wl,--exclude-libs,ALL,-z,max-page-size=16384,--gc-sections")
+# 16 KB page alignment applies only to 64-bit ABIs; 32-bit Android ABIs always use 4 KB pages.
+if(ANDROID_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "x86_64")
+    target_link_options(${CMAKE_PROJECT_NAME}
+            PRIVATE "-Wl,--exclude-libs,ALL,-z,max-page-size=16384,--gc-sections")
+else()
+    target_link_options(${CMAKE_PROJECT_NAME}
+            PRIVATE "-Wl,--exclude-libs,ALL,--gc-sections")
+endif()
 
 # Specifies libraries CMake should link to your target library. You
 # can link libraries from various origins, such as libraries defined in this

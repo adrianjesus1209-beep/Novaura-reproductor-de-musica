@@ -11,7 +11,7 @@ plugins {
 
 android {
     namespace 'org.oxycblt.musikr'
-    compileSdk target_sdk
+    compileSdk compile_sdk
     ndkVersion "$ndk_version"
 
     defaultConfig {
@@ -54,9 +54,9 @@ android {
         abortOnError true
     }
     testOptions {
-        targetSdk target_sdk
+        targetSdk 34
         unitTests.all {
-            jvmArgs("-XX:+EnableDynamicAgentLoading", "-Djdk.attach.allowAttachSelf=true")
+            jvmArgs("-XX:+EnableDynamicAgentLoading", "-Djdk.attach.allowAttachSelf=true", "-Drobolectric.enabledSdks=34")
             doFirst {
                 def agentJar = classpath.files.find { it.name.startsWith("byte-buddy-agent-") && it.name.endsWith(".jar") }
                 if (agentJar != null) {

@@ -26,18 +26,21 @@ android {
                 keyAlias keystoreProps["keyAlias"]
                 keyPassword keystoreProps["keyPassword"]
             }
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
         }
     }
 
     defaultConfig {
         applicationId "com.novaura.music"
-        versionName "1.5.5"
-        versionCode 81
+        versionName "1.5.6"
+        versionCode 82
 
         minSdk min_sdk
         // randomly flickers between deprecated and required depending on what mood my gradle is in
         // keep it for safety
-        compileSdk target_sdk
+        compileSdk compile_sdk
         targetSdk target_sdk
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
@@ -58,7 +61,7 @@ android {
         unitTests.returnDefaultValues = true
         unitTests.includeAndroidResources = true
         unitTests.all {
-            jvmArgs("-XX:+EnableDynamicAgentLoading", "-Djdk.attach.allowAttachSelf=true")
+            jvmArgs("-XX:+EnableDynamicAgentLoading", "-Djdk.attach.allowAttachSelf=true", "-Drobolectric.enabledSdks=34")
             doFirst {
                 def agentJar = classpath.files.find { it.name.startsWith("byte-buddy-agent-") && it.name.endsWith(".jar") }
                 if (agentJar != null) {
@@ -114,6 +117,7 @@ android {
 
     packaging {
         jniLibs {
+            useLegacyPackaging = true
             excludes += ['**/kotlin/**', '**/okhttp3/**']
         }
         resources {

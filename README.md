@@ -4,19 +4,19 @@
 
 <p align="center">
   <a href="https://github.com/adrianjesus1209-beep/Novaura-reproductor-de-musica/releases/latest">
-    <b>Descargar Novaura v1.5.5 (GitHub Releases)</b>
+    <b>Descargar Novaura v1.5.6 (GitHub Releases)</b>
   </a>
 </p>
 
 ---
 
-## Descargas (Versión 1.5.5)
+## Descargas (Versión 1.5.6)
 
-La versión compilada se distribuye desde [GitHub Releases](https://github.com/adrianjesus1209-beep/Novaura-reproductor-de-musica/releases/tag/v1.5.5) como un único APK universal compatible con todos los dispositivos Android:
+La versión compilada se distribuye desde [GitHub Releases](https://github.com/adrianjesus1209-beep/Novaura-reproductor-de-musica/releases/tag/v1.5.6) como un único APK universal compatible con todos los dispositivos Android:
 
 | Variante | Recomendado para | Enlace de Descarga |
 |---|---|---|
-| **Novaura v1.5.5 (`universal`)** | Cualquier dispositivo Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`) | [Descargar `universal`](https://github.com/adrianjesus1209-beep/Novaura-reproductor-de-musica/releases/download/v1.5.5/Novaura-v1.5.5-universal.apk) |
+| **Novaura v1.5.6 (`universal`)** | Cualquier dispositivo Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`) | [Descargar `universal`](https://github.com/adrianjesus1209-beep/Novaura-reproductor-de-musica/releases/download/v1.5.6/Novaura-v1.5.6-universal.apk) |
 
 > Puedes consultar todas las descargas disponibles en la [página de Releases](https://github.com/adrianjesus1209-beep/Novaura-reproductor-de-musica/releases).
 
